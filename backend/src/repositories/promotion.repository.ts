@@ -1,15 +1,25 @@
 import { query, sql, type Executor } from '../config/database';
+import {
+  computeRuleDiscountAmount,
+  type DiscountType,
+  type VoucherDiscountType,
+} from '../types/orderPromotion.types';
+
+export type PromoType = 'ALL' | 'PRODUCT' | 'INVOICE' | 'VOUCHER';
 
 export interface PromotionRow {
   promotionId: number;
   promotionName: string;
-  promoType: 'PRODUCT' | 'INVOICE' | 'VOUCHER';
+  promoType: PromoType;
   startDate: string;
   endDate: string;
   isActive: boolean;
   isDeleted: boolean;
   deletedAt: string | null;
   itemsCount?: number;
+  productsCount?: number;
+  tiersCount?: number;
+  vouchersCount?: number;
   status?: 'UPCOMING' | 'RUNNING' | 'EXPIRED';
 }
 
@@ -19,20 +29,29 @@ export interface PromotionProductItem {
   productName: string;
   thumbnail: string | null;
   currentPrice: number;
+  discountType: DiscountType;
   discountPercent: number;
+  discountAmount: number | null;
+  maxDiscountAmount: number | null;
   salePrice: number;
 }
 
 export interface PromotionTierItem {
   promotionId: number;
   minInvoiceAmount: number;
+  discountType: DiscountType;
   discountPercent: number;
+  discountAmount: number | null;
+  maxDiscountAmount: number | null;
 }
 
 export interface PromotionVoucherItem {
   promotionId: number;
   voucherCode: string;
+  discountType: VoucherDiscountType;
   discountPercent: number;
+  discountAmount: number | null;
+  maxDiscountAmount: number | null;
   usageLimit: number | null;
   usedCount: number;
   isDeleted: boolean;
@@ -63,9 +82,20 @@ export const promotionRepository = {
     const conditions: string[] = ['p.is_deleted = 0'];
     const sqlParams: Record<string, [any, any]> = {};
 
-    if (params.promoType) {
-      conditions.push('p.promo_type = @promoType');
-      sqlParams.promoType = [sql.VarChar(10), params.promoType];
+    if (params.promoType && params.promoType !== 'ALL') {
+      if (params.promoType === 'PRODUCT') {
+        conditions.push(
+          `(p.promo_type = 'PRODUCT' OR EXISTS (SELECT 1 FROM promotion_products pp WHERE pp.promotion_id = p.promotion_id))`,
+        );
+      } else if (params.promoType === 'INVOICE') {
+        conditions.push(
+          `(p.promo_type = 'INVOICE' OR EXISTS (SELECT 1 FROM promotion_invoice_tiers pt WHERE pt.promotion_id = p.promotion_id))`,
+        );
+      } else if (params.promoType === 'VOUCHER') {
+        conditions.push(
+          `(p.promo_type = 'VOUCHER' OR EXISTS (SELECT 1 FROM promotion_vouchers pv WHERE pv.promotion_id = p.promotion_id AND pv.is_deleted = 0))`,
+        );
+      }
     }
 
     if (params.isActive !== undefined) {
@@ -121,18 +151,18 @@ export const promotionRepository = {
     if (params.minDiscount !== undefined && !Number.isNaN(params.minDiscount)) {
       sqlParams.minDiscount = [sql.Decimal(5, 2), params.minDiscount];
       conditions.push(`(
-        EXISTS (SELECT 1 FROM promotion_products pp WHERE pp.promotion_id = p.promotion_id AND pp.discount_percent >= @minDiscount)
-        OR EXISTS (SELECT 1 FROM promotion_invoice_tiers pt WHERE pt.promotion_id = p.promotion_id AND pt.discount_percent >= @minDiscount)
-        OR EXISTS (SELECT 1 FROM promotion_vouchers pv WHERE pv.promotion_id = p.promotion_id AND pv.is_deleted = 0 AND pv.discount_percent >= @minDiscount)
+        EXISTS (SELECT 1 FROM promotion_products pp WHERE pp.promotion_id = p.promotion_id AND pp.discount_type = 'PERCENT' AND pp.discount_percent >= @minDiscount)
+        OR EXISTS (SELECT 1 FROM promotion_invoice_tiers pt WHERE pt.promotion_id = p.promotion_id AND pt.discount_type = 'PERCENT' AND pt.discount_percent >= @minDiscount)
+        OR EXISTS (SELECT 1 FROM promotion_vouchers pv WHERE pv.promotion_id = p.promotion_id AND pv.is_deleted = 0 AND pv.discount_type = 'PERCENT' AND pv.discount_percent >= @minDiscount)
       )`);
     }
 
     if (params.maxDiscount !== undefined && !Number.isNaN(params.maxDiscount)) {
       sqlParams.maxDiscount = [sql.Decimal(5, 2), params.maxDiscount];
       conditions.push(`(
-        EXISTS (SELECT 1 FROM promotion_products pp WHERE pp.promotion_id = p.promotion_id AND pp.discount_percent <= @maxDiscount)
-        OR EXISTS (SELECT 1 FROM promotion_invoice_tiers pt WHERE pt.promotion_id = p.promotion_id AND pt.discount_percent <= @maxDiscount)
-        OR EXISTS (SELECT 1 FROM promotion_vouchers pv WHERE pv.promotion_id = p.promotion_id AND pv.is_deleted = 0 AND pv.discount_percent <= @maxDiscount)
+        EXISTS (SELECT 1 FROM promotion_products pp WHERE pp.promotion_id = p.promotion_id AND pp.discount_type = 'PERCENT' AND pp.discount_percent <= @maxDiscount)
+        OR EXISTS (SELECT 1 FROM promotion_invoice_tiers pt WHERE pt.promotion_id = p.promotion_id AND pt.discount_type = 'PERCENT' AND pt.discount_percent <= @maxDiscount)
+        OR EXISTS (SELECT 1 FROM promotion_vouchers pv WHERE pv.promotion_id = p.promotion_id AND pv.is_deleted = 0 AND pv.discount_type = 'PERCENT' AND pv.discount_percent <= @maxDiscount)
       )`);
     }
 
@@ -155,18 +185,7 @@ export const promotionRepository = {
     );
     const total = countRes.recordset[0]?.total ?? 0;
 
-    const listRes = await query<{
-      promotionId: number;
-      promotionName: string;
-      promoType: 'PRODUCT' | 'INVOICE' | 'VOUCHER';
-      startDate: string;
-      endDate: string;
-      isActive: boolean;
-      isDeleted: boolean;
-      deletedAt: string | null;
-      itemsCount: number;
-      status: 'UPCOMING' | 'RUNNING' | 'EXPIRED';
-    }>(
+    const listRes = await query<PromotionRow>(
       `SELECT p.promotion_id AS promotionId,
               p.promotion_name AS promotionName,
               p.promo_type AS promoType,
@@ -175,12 +194,14 @@ export const promotionRepository = {
               p.is_active AS isActive,
               p.is_deleted AS isDeleted,
               p.deleted_at AS deletedAt,
-              CASE 
-                WHEN p.promo_type = 'PRODUCT' THEN (SELECT COUNT(*) FROM promotion_products WHERE promotion_id = p.promotion_id)
-                WHEN p.promo_type = 'INVOICE' THEN (SELECT COUNT(*) FROM promotion_invoice_tiers WHERE promotion_id = p.promotion_id)
-                WHEN p.promo_type = 'VOUCHER' THEN (SELECT COUNT(*) FROM promotion_vouchers WHERE promotion_id = p.promotion_id AND is_deleted = 0)
-                ELSE 0
-              END AS itemsCount,
+              (SELECT COUNT(*) FROM promotion_products WHERE promotion_id = p.promotion_id) AS productsCount,
+              (SELECT COUNT(*) FROM promotion_invoice_tiers WHERE promotion_id = p.promotion_id) AS tiersCount,
+              (SELECT COUNT(*) FROM promotion_vouchers WHERE promotion_id = p.promotion_id AND is_deleted = 0) AS vouchersCount,
+              (
+                (SELECT COUNT(*) FROM promotion_products WHERE promotion_id = p.promotion_id) +
+                (SELECT COUNT(*) FROM promotion_invoice_tiers WHERE promotion_id = p.promotion_id) +
+                (SELECT COUNT(*) FROM promotion_vouchers WHERE promotion_id = p.promotion_id AND is_deleted = 0)
+              ) AS itemsCount,
               CASE
                 WHEN p.start_date > ${TODAY} THEN 'UPCOMING'
                 WHEN p.end_date < ${TODAY} THEN 'EXPIRED'
@@ -206,6 +227,9 @@ export const promotionRepository = {
               p.is_active AS isActive,
               p.is_deleted AS isDeleted,
               p.deleted_at AS deletedAt,
+              (SELECT COUNT(*) FROM promotion_products WHERE promotion_id = p.promotion_id) AS productsCount,
+              (SELECT COUNT(*) FROM promotion_invoice_tiers WHERE promotion_id = p.promotion_id) AS tiersCount,
+              (SELECT COUNT(*) FROM promotion_vouchers WHERE promotion_id = p.promotion_id AND is_deleted = 0) AS vouchersCount,
               CASE
                 WHEN p.start_date > ${TODAY} THEN 'UPCOMING'
                 WHEN p.end_date < ${TODAY} THEN 'EXPIRED'
@@ -219,42 +243,89 @@ export const promotionRepository = {
   },
 
   async getProducts(promotionId: number): Promise<PromotionProductItem[]> {
-    const res = await query<PromotionProductItem>(
+    const res = await query<{
+      promotionId: number;
+      productId: number;
+      productName: string;
+      thumbnail: string | null;
+      currentPrice: number;
+      discountType: string;
+      discountPercent: number;
+      discountAmount: number | null;
+      maxDiscountAmount: number | null;
+    }>(
       `SELECT pp.promotion_id AS promotionId,
               pp.product_id AS productId,
               p.product_name AS productName,
               p.image_url AS thumbnail,
               p.current_price AS currentPrice,
+              pp.discount_type AS discountType,
               pp.discount_percent AS discountPercent,
-              ROUND(p.current_price * (1.0 - pp.discount_percent / 100.0), 0) AS salePrice
+              pp.discount_amount AS discountAmount,
+              pp.max_discount_amount AS maxDiscountAmount
        FROM promotion_products pp
        JOIN products p ON p.product_id = pp.product_id
        WHERE pp.promotion_id = @promotionId
        ORDER BY p.product_name ASC`,
       { promotionId: [sql.Int, promotionId] },
     );
-    return res.recordset.map((r) => ({
-      ...r,
-      currentPrice: Number(r.currentPrice),
-      discountPercent: Number(r.discountPercent),
-      salePrice: Number(r.salePrice),
-    }));
+    return res.recordset.map((r) => {
+      const currentPrice = Number(r.currentPrice);
+      const discountType: DiscountType = r.discountType === 'FIXED' ? 'FIXED' : 'PERCENT';
+      const discountPercent = Number(r.discountPercent ?? 0);
+      const discountAmount =
+        r.discountAmount !== null && r.discountAmount !== undefined ? Number(r.discountAmount) : null;
+      const maxDiscountAmount =
+        r.maxDiscountAmount !== null && r.maxDiscountAmount !== undefined ? Number(r.maxDiscountAmount) : null;
+      const unitDiscount = computeRuleDiscountAmount(currentPrice, {
+        discountType,
+        percent: discountPercent,
+        discountAmount,
+        maxDiscountAmount,
+      });
+      return {
+        promotionId: Number(r.promotionId),
+        productId: Number(r.productId),
+        productName: r.productName,
+        thumbnail: r.thumbnail,
+        currentPrice,
+        discountType,
+        discountPercent,
+        discountAmount,
+        maxDiscountAmount,
+        salePrice: Math.max(0, currentPrice - unitDiscount),
+      };
+    });
   },
 
   async getTiers(promotionId: number): Promise<PromotionTierItem[]> {
-    const res = await query<PromotionTierItem>(
+    const res = await query<{
+      promotionId: number;
+      minInvoiceAmount: number;
+      discountType: string;
+      discountPercent: number;
+      discountAmount: number | null;
+      maxDiscountAmount: number | null;
+    }>(
       `SELECT promotion_id AS promotionId,
               min_invoice_amount AS minInvoiceAmount,
-              discount_percent AS discountPercent
+              discount_type AS discountType,
+              discount_percent AS discountPercent,
+              discount_amount AS discountAmount,
+              max_discount_amount AS maxDiscountAmount
        FROM promotion_invoice_tiers
        WHERE promotion_id = @promotionId
        ORDER BY min_invoice_amount ASC`,
       { promotionId: [sql.Int, promotionId] },
     );
     return res.recordset.map((r) => ({
-      ...r,
+      promotionId: Number(r.promotionId),
       minInvoiceAmount: Number(r.minInvoiceAmount),
-      discountPercent: Number(r.discountPercent),
+      discountType: r.discountType === 'FIXED' ? 'FIXED' : 'PERCENT',
+      discountPercent: Number(r.discountPercent ?? 0),
+      discountAmount: r.discountAmount !== null && r.discountAmount !== undefined ? Number(r.discountAmount) : null,
+      maxDiscountAmount:
+        r.maxDiscountAmount !== null && r.maxDiscountAmount !== undefined ? Number(r.maxDiscountAmount) : null,
     }));
   },
 
@@ -266,7 +337,7 @@ export const promotionRepository = {
     const size = Math.max(1, Math.min(100, params?.size ?? 50));
     const offset = (page - 1) * size;
 
-    const conditions: string[] = ['pv.promotion_id = @promotionId'];
+    const conditions: string[] = ['pv.promotion_id = @promotionId', 'pv.is_deleted = 0'];
     const sqlParams: Record<string, [any, any]> = {
       promotionId: [sql.Int, promotionId],
     };
@@ -287,7 +358,10 @@ export const promotionRepository = {
     const listRes = await query<PromotionVoucherItem>(
       `SELECT pv.promotion_id AS promotionId,
               pv.voucher_code AS voucherCode,
+              pv.discount_type AS discountType,
               pv.discount_percent AS discountPercent,
+              pv.discount_amount AS discountAmount,
+              pv.max_discount_amount AS maxDiscountAmount,
               pv.usage_limit AS usageLimit,
               pv.used_count AS usedCount,
               pv.is_deleted AS isDeleted,
@@ -307,7 +381,11 @@ export const promotionRepository = {
     return {
       items: listRes.recordset.map((r) => ({
         ...r,
-        discountPercent: Number(r.discountPercent),
+        discountType: r.discountType === 'FIXED' ? 'FIXED' : 'PERCENT',
+        discountPercent: Number(r.discountPercent ?? 0),
+        discountAmount: r.discountAmount !== null && r.discountAmount !== undefined ? Number(r.discountAmount) : null,
+        maxDiscountAmount:
+          r.maxDiscountAmount !== null && r.maxDiscountAmount !== undefined ? Number(r.maxDiscountAmount) : null,
         usageLimit: r.usageLimit !== null ? Number(r.usageLimit) : null,
         usedCount: Number(r.usedCount),
         isAvailable: Boolean(r.isAvailable),
@@ -319,7 +397,7 @@ export const promotionRepository = {
   async create(
     data: {
       promotionName: string;
-      promoType: 'PRODUCT' | 'INVOICE' | 'VOUCHER';
+      promoType?: PromoType;
       startDate: string;
       endDate: string;
       isActive?: boolean;
@@ -332,7 +410,7 @@ export const promotionRepository = {
        VALUES (@name, @type, @start, @end, @active)`,
       {
         name: [sql.NVarChar(150), data.promotionName],
-        type: [sql.VarChar(10), data.promoType],
+        type: [sql.VarChar(10), data.promoType ?? 'ALL'],
         start: [sql.Date, data.startDate],
         end: [sql.Date, data.endDate],
         active: [sql.Bit, data.isActive ?? true ? 1 : 0],
@@ -393,19 +471,37 @@ export const promotionRepository = {
 
   async syncProducts(
     promoId: number,
-    products: { productId: number; discountPercent: number }[],
+    products: {
+      productId: number;
+      discountType?: DiscountType;
+      discountPercent?: number;
+      discountAmount?: number | null;
+      maxDiscountAmount?: number | null;
+    }[],
     exec?: Executor,
   ): Promise<void> {
     await query(`DELETE FROM promotion_products WHERE promotion_id = @id`, { id: [sql.Int, promoId] }, exec);
 
     for (const p of products) {
+      const discountType: DiscountType = p.discountType === 'FIXED' ? 'FIXED' : 'PERCENT';
+      const discountPercent = discountType === 'PERCENT' ? Number(p.discountPercent ?? 0) : 0;
+      const discountAmount = discountType === 'FIXED' ? Number(p.discountAmount ?? 0) : null;
+      const maxDiscountAmount =
+        discountType === 'PERCENT' && p.maxDiscountAmount !== null && p.maxDiscountAmount !== undefined
+          ? Number(p.maxDiscountAmount)
+          : null;
+
       await query(
-        `INSERT INTO promotion_products (promotion_id, product_id, discount_percent)
-         VALUES (@promoId, @productId, @discountPercent)`,
+        `INSERT INTO promotion_products
+           (promotion_id, product_id, discount_type, discount_percent, discount_amount, max_discount_amount)
+         VALUES (@promoId, @productId, @discountType, @discountPercent, @discountAmount, @maxDiscountAmount)`,
         {
           promoId: [sql.Int, promoId],
           productId: [sql.Int, p.productId],
-          discountPercent: [sql.Decimal(5, 2), p.discountPercent],
+          discountType: [sql.VarChar(10), discountType],
+          discountPercent: [sql.Decimal(5, 2), discountPercent],
+          discountAmount: [sql.Decimal(18, 2), discountAmount],
+          maxDiscountAmount: [sql.Decimal(18, 2), maxDiscountAmount],
         },
         exec,
       );
@@ -414,19 +510,37 @@ export const promotionRepository = {
 
   async syncTiers(
     promoId: number,
-    tiers: { minInvoiceAmount: number; discountPercent: number }[],
+    tiers: {
+      minInvoiceAmount: number;
+      discountType?: DiscountType;
+      discountPercent?: number;
+      discountAmount?: number | null;
+      maxDiscountAmount?: number | null;
+    }[],
     exec?: Executor,
   ): Promise<void> {
     await query(`DELETE FROM promotion_invoice_tiers WHERE promotion_id = @id`, { id: [sql.Int, promoId] }, exec);
 
     for (const t of tiers) {
+      const discountType: DiscountType = t.discountType === 'FIXED' ? 'FIXED' : 'PERCENT';
+      const discountPercent = discountType === 'PERCENT' ? Number(t.discountPercent ?? 0) : 0;
+      const discountAmount = discountType === 'FIXED' ? Number(t.discountAmount ?? 0) : null;
+      const maxDiscountAmount =
+        discountType === 'PERCENT' && t.maxDiscountAmount !== null && t.maxDiscountAmount !== undefined
+          ? Number(t.maxDiscountAmount)
+          : null;
+
       await query(
-        `INSERT INTO promotion_invoice_tiers (promotion_id, min_invoice_amount, discount_percent)
-         VALUES (@promoId, @minInvoiceAmount, @discountPercent)`,
+        `INSERT INTO promotion_invoice_tiers
+           (promotion_id, min_invoice_amount, discount_type, discount_percent, discount_amount, max_discount_amount)
+         VALUES (@promoId, @minInvoiceAmount, @discountType, @discountPercent, @discountAmount, @maxDiscountAmount)`,
         {
           promoId: [sql.Int, promoId],
           minInvoiceAmount: [sql.Decimal(18, 2), t.minInvoiceAmount],
-          discountPercent: [sql.Decimal(5, 2), t.discountPercent],
+          discountType: [sql.VarChar(10), discountType],
+          discountPercent: [sql.Decimal(5, 2), discountPercent],
+          discountAmount: [sql.Decimal(18, 2), discountAmount],
+          maxDiscountAmount: [sql.Decimal(18, 2), maxDiscountAmount],
         },
         exec,
       );
@@ -435,16 +549,35 @@ export const promotionRepository = {
 
   async createVoucher(
     promoId: number,
-    voucher: { voucherCode: string; discountPercent: number; usageLimit?: number | null },
+    voucher: {
+      voucherCode: string;
+      discountType?: VoucherDiscountType;
+      discountPercent?: number;
+      discountAmount?: number | null;
+      maxDiscountAmount?: number | null;
+      usageLimit?: number | null;
+    },
     exec?: Executor,
   ): Promise<void> {
+    const discountType: VoucherDiscountType = voucher.discountType === 'FIXED' ? 'FIXED' : 'PERCENT';
+    const discountPercent = discountType === 'PERCENT' ? Number(voucher.discountPercent ?? 0) : 0;
+    const discountAmount = discountType === 'FIXED' ? Number(voucher.discountAmount ?? 0) : null;
+    const maxDiscountAmount =
+      discountType === 'PERCENT' && voucher.maxDiscountAmount !== null && voucher.maxDiscountAmount !== undefined
+        ? Number(voucher.maxDiscountAmount)
+        : null;
+
     await query(
-      `INSERT INTO promotion_vouchers (promotion_id, voucher_code, discount_percent, usage_limit, used_count, is_deleted)
-       VALUES (@promoId, @code, @pct, @limit, 0, 0)`,
+      `INSERT INTO promotion_vouchers
+         (promotion_id, voucher_code, discount_type, discount_percent, discount_amount, max_discount_amount, usage_limit, used_count, is_deleted)
+       VALUES (@promoId, @code, @discountType, @pct, @discountAmount, @maxDiscountAmount, @limit, 0, 0)`,
       {
         promoId: [sql.Int, promoId],
         code: [sql.VarChar(30), voucher.voucherCode],
-        pct: [sql.Decimal(5, 2), voucher.discountPercent],
+        discountType: [sql.VarChar(10), discountType],
+        pct: [sql.Decimal(5, 2), discountPercent],
+        discountAmount: [sql.Decimal(18, 2), discountAmount],
+        maxDiscountAmount: [sql.Decimal(18, 2), maxDiscountAmount],
         limit: [sql.Int, voucher.usageLimit ?? null],
       },
       exec,
@@ -496,21 +629,28 @@ export const promotionRepository = {
     const res = await query<PromotionVoucherItem>(
       `SELECT pv.promotion_id AS promotionId,
               pv.voucher_code AS voucherCode,
+              pv.discount_type AS discountType,
               pv.discount_percent AS discountPercent,
+              pv.discount_amount AS discountAmount,
+              pv.max_discount_amount AS maxDiscountAmount,
               pv.usage_limit AS usageLimit,
               pv.used_count AS usedCount,
               pv.is_deleted AS isDeleted,
               pv.deleted_at AS deletedAt
        FROM promotion_vouchers pv
        JOIN promotions p ON p.promotion_id = pv.promotion_id
-       WHERE pv.is_deleted = 0 AND p.is_deleted = 0 AND p.is_active = 1 AND p.promo_type = 'VOUCHER'
+       WHERE pv.is_deleted = 0 AND p.is_deleted = 0 AND p.is_active = 1
          AND ${TODAY} BETWEEN p.start_date AND p.end_date
          AND (pv.usage_limit IS NULL OR pv.used_count < pv.usage_limit)
-       ORDER BY pv.discount_percent DESC`,
+       ORDER BY pv.discount_percent DESC, pv.discount_amount DESC`,
     );
     return res.recordset.map((r) => ({
       ...r,
-      discountPercent: Number(r.discountPercent),
+      discountType: r.discountType === 'FIXED' ? 'FIXED' : 'PERCENT',
+      discountPercent: Number(r.discountPercent ?? 0),
+      discountAmount: r.discountAmount !== null && r.discountAmount !== undefined ? Number(r.discountAmount) : null,
+      maxDiscountAmount:
+        r.maxDiscountAmount !== null && r.maxDiscountAmount !== undefined ? Number(r.maxDiscountAmount) : null,
       usageLimit: r.usageLimit !== null ? Number(r.usageLimit) : null,
       usedCount: Number(r.usedCount),
       isAvailable: true,

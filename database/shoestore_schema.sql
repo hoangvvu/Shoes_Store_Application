@@ -197,7 +197,7 @@ GO
 CREATE TABLE promotions (
     promotion_id   INT IDENTITY(1,1) PRIMARY KEY,           -- MaCTKM
     promotion_name NVARCHAR(150) NOT NULL,
-    promo_type     VARCHAR(10) NOT NULL CONSTRAINT ck_promo_type CHECK (promo_type IN ('PRODUCT','INVOICE','VOUCHER')),
+    promo_type     VARCHAR(10) NOT NULL DEFAULT 'ALL' CONSTRAINT ck_promo_type CHECK (promo_type IN ('ALL','PRODUCT','INVOICE','VOUCHER')),
     start_date     DATE NOT NULL,
     end_date       DATE NOT NULL,
     is_active      BIT NOT NULL DEFAULT 1,
@@ -207,28 +207,49 @@ CREATE TABLE promotions (
 );
 
 CREATE TABLE promotion_products (                           -- KM theo SP
-    promotion_id     INT NOT NULL REFERENCES promotions(promotion_id),
-    product_id       INT NOT NULL REFERENCES products(product_id),
-    discount_percent DECIMAL(5,2) NOT NULL CONSTRAINT ck_pp_pct CHECK (discount_percent > 0 AND discount_percent <= 100),
-    PRIMARY KEY (promotion_id, product_id)
+    promotion_id        INT NOT NULL REFERENCES promotions(promotion_id),
+    product_id          INT NOT NULL REFERENCES products(product_id),
+    discount_type       VARCHAR(10) NOT NULL DEFAULT 'PERCENT' CONSTRAINT ck_pp_discount_type CHECK (discount_type IN ('PERCENT','FIXED')),
+    discount_percent    DECIMAL(5,2) NOT NULL DEFAULT 0 CONSTRAINT ck_pp_pct CHECK (discount_percent >= 0 AND discount_percent <= 100),
+    discount_amount     DECIMAL(18,2) NULL,                 -- số tiền giảm cố định khi discount_type = 'FIXED'
+    max_discount_amount DECIMAL(18,2) NULL CONSTRAINT ck_pp_max_disc CHECK (max_discount_amount IS NULL OR max_discount_amount > 0), -- giảm tối đa khi discount_type = 'PERCENT'
+    PRIMARY KEY (promotion_id, product_id),
+    CONSTRAINT ck_pp_discount_rule CHECK (
+        (discount_type = 'PERCENT' AND discount_percent > 0 AND discount_percent <= 100)
+        OR (discount_type = 'FIXED' AND discount_amount IS NOT NULL AND discount_amount > 0)
+    )
 );
 
 CREATE TABLE promotion_invoice_tiers (                      -- KM theo mức tiền HD
-    promotion_id       INT NOT NULL REFERENCES promotions(promotion_id),
-    min_invoice_amount DECIMAL(18,2) NOT NULL CONSTRAINT ck_pit_min CHECK (min_invoice_amount >= 0),
-    discount_percent   DECIMAL(5,2) NOT NULL CONSTRAINT ck_pit_pct CHECK (discount_percent > 0 AND discount_percent <= 100),
-    PRIMARY KEY (promotion_id, min_invoice_amount)
+    promotion_id        INT NOT NULL REFERENCES promotions(promotion_id),
+    min_invoice_amount  DECIMAL(18,2) NOT NULL CONSTRAINT ck_pit_min CHECK (min_invoice_amount >= 0),
+    discount_type       VARCHAR(10) NOT NULL DEFAULT 'PERCENT' CONSTRAINT ck_pit_discount_type CHECK (discount_type IN ('PERCENT','FIXED')),
+    discount_percent    DECIMAL(5,2) NOT NULL DEFAULT 0 CONSTRAINT ck_pit_pct CHECK (discount_percent >= 0 AND discount_percent <= 100),
+    discount_amount     DECIMAL(18,2) NULL,                 -- số tiền giảm cố định khi discount_type = 'FIXED'
+    max_discount_amount DECIMAL(18,2) NULL CONSTRAINT ck_pit_max_disc CHECK (max_discount_amount IS NULL OR max_discount_amount > 0), -- giảm tối đa khi discount_type = 'PERCENT'
+    PRIMARY KEY (promotion_id, min_invoice_amount),
+    CONSTRAINT ck_pit_discount_rule CHECK (
+        (discount_type = 'PERCENT' AND discount_percent > 0 AND discount_percent <= 100)
+        OR (discount_type = 'FIXED' AND discount_amount IS NOT NULL AND discount_amount > 0)
+    )
 );
 
 CREATE TABLE promotion_vouchers (                           -- KM theo voucher
-    promotion_id     INT NOT NULL REFERENCES promotions(promotion_id),
-    voucher_code     VARCHAR(30) NOT NULL UNIQUE,           -- không tái sử dụng mã cũ
-    discount_percent DECIMAL(5,2) NOT NULL CONSTRAINT ck_pv_pct CHECK (discount_percent > 0 AND discount_percent <= 100),
-    usage_limit      INT NULL CONSTRAINT ck_pv_limit CHECK (usage_limit > 0),
-    used_count       INT NOT NULL DEFAULT 0 CONSTRAINT ck_pv_used CHECK (used_count >= 0),
-    is_deleted       BIT NOT NULL DEFAULT 0,
-    deleted_at       DATETIME2(3) NULL,
-    PRIMARY KEY (promotion_id, voucher_code)
+    promotion_id        INT NOT NULL REFERENCES promotions(promotion_id),
+    voucher_code        VARCHAR(30) NOT NULL UNIQUE,        -- không tái sử dụng mã cũ
+    discount_type       VARCHAR(10) NOT NULL DEFAULT 'PERCENT' CONSTRAINT ck_pv_discount_type CHECK (discount_type IN ('PERCENT','FIXED')),
+    discount_percent    DECIMAL(5,2) NOT NULL DEFAULT 0 CONSTRAINT ck_pv_pct CHECK (discount_percent >= 0 AND discount_percent <= 100),
+    discount_amount     DECIMAL(18,2) NULL,                 -- số tiền giảm cố định khi discount_type = 'FIXED'
+    max_discount_amount DECIMAL(18,2) NULL CONSTRAINT ck_pv_max_disc CHECK (max_discount_amount IS NULL OR max_discount_amount > 0), -- giảm tối đa khi discount_type = 'PERCENT'
+    usage_limit         INT NULL CONSTRAINT ck_pv_limit CHECK (usage_limit > 0),
+    used_count          INT NOT NULL DEFAULT 0 CONSTRAINT ck_pv_used CHECK (used_count >= 0),
+    is_deleted          BIT NOT NULL DEFAULT 0,
+    deleted_at          DATETIME2(3) NULL,
+    PRIMARY KEY (promotion_id, voucher_code),
+    CONSTRAINT ck_pv_discount_rule CHECK (
+        (discount_type = 'PERCENT' AND discount_percent > 0 AND discount_percent <= 100)
+        OR (discount_type = 'FIXED' AND discount_amount IS NOT NULL AND discount_amount > 0)
+    )
 );
 GO
 

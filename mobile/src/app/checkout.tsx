@@ -77,7 +77,7 @@ export default function CheckoutScreen() {
       if (
         currentCode &&
         p.voucher &&
-        (p.voucher.status === 'NOT_FOUND' || p.voucher.status === 'EXHAUSTED')
+        (p.voucher.status === 'NOT_FOUND' || p.voucher.status === 'EXHAUSTED' || p.voucher.status === 'ALREADY_USED')
       ) {
         await resetVoucherSession(
           `${p.voucher.message}. Hệ thống đã tự động gỡ mã voucher khỏi đơn hàng.`,
@@ -118,7 +118,7 @@ export default function CheckoutScreen() {
             if (
               currentCode &&
               p.voucher &&
-              (p.voucher.status === 'NOT_FOUND' || p.voucher.status === 'EXHAUSTED')
+              (p.voucher.status === 'NOT_FOUND' || p.voucher.status === 'EXHAUSTED' || p.voucher.status === 'ALREADY_USED')
             ) {
               await resetVoucherSession(
                 `${p.voucher.message}. Hệ thống đã tự động gỡ mã voucher khỏi đơn hàng.`,
@@ -173,8 +173,11 @@ export default function CheckoutScreen() {
 
       const p = await orderService.preview(code);
       setPreview(p);
-      if (p.voucher && (p.voucher.status === 'NOT_FOUND' || p.voucher.status === 'EXHAUSTED')) {
-        // Không lưu mã không hợp lệ / hết hạn vào phiên đặt hàng
+      if (
+        p.voucher &&
+        (p.voucher.status === 'NOT_FOUND' || p.voucher.status === 'EXHAUSTED' || p.voucher.status === 'ALREADY_USED')
+      ) {
+        // Không lưu mã không hợp lệ / hết hạn / đã dùng vào phiên đặt hàng
         appliedVoucherRef.current = '';
         voucherDateRef.current = '';
         setAppliedVoucher('');
@@ -190,7 +193,11 @@ export default function CheckoutScreen() {
     }
   }
 
-  const voucherBad = preview?.voucher && (preview.voucher.status === 'NOT_FOUND' || preview.voucher.status === 'EXHAUSTED');
+  const voucherBad =
+    preview?.voucher &&
+    (preview.voucher.status === 'NOT_FOUND' ||
+      preview.voucher.status === 'EXHAUSTED' ||
+      preview.voucher.status === 'ALREADY_USED');
   const canPlace = !!preview?.canPlaceOrder && !!addressId && !voucherBad;
   const selectedAddress = addresses.find((a) => a.addressId === addressId);
 

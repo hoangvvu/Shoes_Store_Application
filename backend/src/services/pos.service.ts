@@ -14,17 +14,21 @@ export const posService = {
       size: q.size,
     });
     const ids = rows.map((r) => r.productId);
-    const [variants, percents] = await Promise.all([
+    const [variants, discounts] = await Promise.all([
       posRepository.listVariants(ids),
-      orderPromotionRepository.bestProductPercents(ids),
+      orderPromotionRepository.bestProductDiscounts(
+        rows.map((p) => ({ productId: p.productId, unitPrice: p.unitPrice })),
+      ),
     ]);
 
     const items = rows.map((p) => {
-      const discountPercent = percents.get(p.productId) ?? 0;
+      const best = discounts.get(p.productId);
+      const unitDiscount = best?.unitDiscount ?? 0;
+      const discountPercent = best?.effectivePercent ?? 0;
       return {
         ...p,
         discountPercent,
-        salePrice: p.unitPrice - Math.round((p.unitPrice * discountPercent) / 100),
+        salePrice: Math.max(0, p.unitPrice - unitDiscount),
         variants: variants
           .filter((v) => v.productId === p.productId)
           .map(({ productId: _pid, ...v }) => v),

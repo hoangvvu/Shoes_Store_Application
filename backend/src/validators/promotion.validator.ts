@@ -1,9 +1,52 @@
 import { z } from 'zod';
 
-export const PROMO_TYPES = ['PRODUCT', 'INVOICE', 'VOUCHER'] as const;
+export const PROMO_TYPES = ['ALL', 'PRODUCT', 'INVOICE', 'VOUCHER'] as const;
 export type PromoType = (typeof PROMO_TYPES)[number];
 
+export const DISCOUNT_TYPES = ['PERCENT', 'FIXED'] as const;
+export const VOUCHER_DISCOUNT_TYPES = DISCOUNT_TYPES;
+export type DiscountType = (typeof DISCOUNT_TYPES)[number];
+export type VoucherDiscountType = DiscountType;
+
 const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
+
+const discountRuleFields = {
+  discountType: z.enum(DISCOUNT_TYPES).optional().default('PERCENT'),
+  discountPercent: z
+    .number()
+    .min(0, 'Phần trăm giảm không được âm')
+    .max(100, 'Phần trăm giảm tối đa 100%')
+    .optional()
+    .default(0),
+  discountAmount: z.number().positive('Số tiền giảm phải lớn hơn 0').nullable().optional(),
+  maxDiscountAmount: z.number().positive('Mức giảm tối đa phải lớn hơn 0').nullable().optional(),
+};
+
+function makeDiscountRefiner(entityLabel: string) {
+  return (
+    data: { discountType?: string; discountPercent?: number; discountAmount?: number | null },
+    ctx: z.RefinementCtx,
+  ) => {
+    const type = data.discountType ?? 'PERCENT';
+    if (type === 'PERCENT') {
+      if (!data.discountPercent || data.discountPercent <= 0 || data.discountPercent > 100) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['discountPercent'],
+          message: `Với ${entityLabel} giảm theo %, phần trăm giảm phải từ 0.01% đến 100%`,
+        });
+      }
+    } else if (type === 'FIXED') {
+      if (!data.discountAmount || data.discountAmount <= 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['discountAmount'],
+          message: `Với ${entityLabel} giảm theo tiền, số tiền giảm phải lớn hơn 0`,
+        });
+      }
+    }
+  };
+}
 
 export const createPromotionSchema = z
   .object({
@@ -12,9 +55,12 @@ export const createPromotionSchema = z
       .trim()
       .min(2, 'Tên chương trình tối thiểu 2 ký tự')
       .max(150, 'Tên chương trình tối đa 150 ký tự'),
-    promoType: z.enum(PROMO_TYPES, {
-      errorMap: () => ({ message: 'Loại khuyến mãi phải là PRODUCT, INVOICE hoặc VOUCHER' }),
-    }),
+    promoType: z
+      .enum(PROMO_TYPES, {
+        errorMap: () => ({ message: 'Loại khuyến mãi phải là ALL, PRODUCT, INVOICE hoặc VOUCHER' }),
+      })
+      .optional()
+      .default('ALL'),
     startDate: z
       .string({ required_error: 'Vui lòng chọn ngày bắt đầu' })
       .trim()
@@ -65,31 +111,29 @@ export const updatePromotionStatusSchema = z.object({
   isActive: z.boolean({ required_error: 'Vui lòng cung cấp trạng thái isActive' }),
 });
 
+const promotionProductItemSchema = z
+  .object({
+    productId: z.number().int().positive('Mã sản phẩm không hợp lệ'),
+    ...discountRuleFields,
+  })
+  .superRefine(makeDiscountRefiner('sản phẩm'));
+
 export const syncPromotionProductsSchema = z.object({
-  products: z.array(
-    z.object({
-      productId: z.number().int().positive('Mã sản phẩm không hợp lệ'),
-      discountPercent: z
-        .number({ required_error: 'Vui lòng nhập phần trăm giảm giá' })
-        .min(0.01, 'Phần trăm giảm giá phải lớn hơn 0')
-        .max(100, 'Phần trăm giảm giá tối đa 100%'),
-    }),
-  ),
+  products: z.array(promotionProductItemSchema),
 });
+
+const promotionTierItemSchema = z
+  .object({
+    minInvoiceAmount: z
+      .number({ required_error: 'Vui lòng nhập mức tiền hóa đơn tối thiểu' })
+      .min(0, 'Mức tiền tối thiểu phải lớn hơn hoặc bằng 0'),
+    ...discountRuleFields,
+  })
+  .superRefine(makeDiscountRefiner('bậc hóa đơn'));
 
 export const syncPromotionTiersSchema = z.object({
   tiers: z
-    .array(
-      z.object({
-        minInvoiceAmount: z
-          .number({ required_error: 'Vui lòng nhập mức tiền hóa đơn tối thiểu' })
-          .min(0, 'Mức tiền tối thiểu phải lớn hơn hoặc bằng 0'),
-        discountPercent: z
-          .number({ required_error: 'Vui lòng nhập phần trăm giảm giá' })
-          .min(0.01, 'Phần trăm giảm giá phải lớn hơn 0')
-          .max(100, 'Phần trăm giảm giá tối đa 100%'),
-      }),
-    )
+    .array(promotionTierItemSchema)
     .refine(
       (items) => {
         const amounts = items.map((i) => i.minInvoiceAmount);
@@ -101,39 +145,32 @@ export const syncPromotionTiersSchema = z.object({
     ),
 });
 
-export const createVoucherSchema = z.object({
-  voucherCode: z
-    .string({ required_error: 'Vui lòng nhập mã voucher' })
-    .trim()
-    .min(3, 'Mã voucher tối thiểu 3 ký tự')
-    .max(30, 'Mã voucher tối đa 30 ký tự')
-    .regex(/^[A-Za-z0-9_-]+$/, 'Mã voucher chỉ chứa chữ cái, số, dấu gạch dưới hoặc gạch ngang'),
-  discountPercent: z
-    .number({ required_error: 'Vui lòng nhập phần trăm giảm giá' })
-    .min(0.01, 'Phần trăm giảm giá phải lớn hơn 0')
-    .max(100, 'Phần trăm giảm giá tối đa 100%'),
-  usageLimit: z.number().int().positive('Giới hạn lượt dùng phải là số nguyên dương').nullable().optional(),
-});
+export const createVoucherSchema = z
+  .object({
+    codeLength: z.number().int().min(8).max(16).optional().default(10),
+    ...discountRuleFields,
+    usageLimit: z.number().int().positive('Giới hạn lượt dùng phải là số nguyên dương').nullable().optional(),
+  })
+  .superRefine(makeDiscountRefiner('voucher'));
 
-export const generateBatchVouchersSchema = z.object({
-  count: z
-    .number({ required_error: 'Vui lòng nhập số lượng voucher cần sinh' })
-    .int()
-    .min(1, 'Số lượng tối thiểu là 1')
-    .max(500, 'Chỉ sinh tối đa 500 voucher mỗi lần'),
-  discountPercent: z
-    .number({ required_error: 'Vui lòng nhập phần trăm giảm giá' })
-    .min(0.01, 'Phần trăm giảm giá phải lớn hơn 0')
-    .max(100, 'Phần trăm giảm giá tối đa 100%'),
-  usageLimit: z.number().int().positive('Giới hạn lượt dùng phải là số nguyên dương').nullable().optional(),
-  prefix: z
-    .string()
-    .trim()
-    .max(10, 'Tiền tố voucher tối đa 10 ký tự')
-    .regex(/^[A-Za-z0-9]*$/, 'Tiền tố chỉ gồm chữ cái và số')
-    .optional(),
-  codeLength: z.number().int().min(6).max(20).optional().default(8),
-});
+export const generateBatchVouchersSchema = z
+  .object({
+    count: z
+      .number({ required_error: 'Vui lòng nhập số lượng voucher cần sinh' })
+      .int()
+      .min(1, 'Số lượng tối thiểu là 1')
+      .max(500, 'Chỉ sinh tối đa 500 voucher mỗi lần'),
+    ...discountRuleFields,
+    usageLimit: z.number().int().positive('Giới hạn lượt dùng phải là số nguyên dương').nullable().optional(),
+    prefix: z
+      .string()
+      .trim()
+      .max(8, 'Tiền tố voucher tối đa 8 ký tự')
+      .regex(/^[A-Za-z0-9]*$/, 'Tiền tố chỉ gồm chữ cái và số')
+      .optional(),
+    codeLength: z.number().int().min(8).max(16).optional().default(10),
+  })
+  .superRefine(makeDiscountRefiner('voucher'));
 
 export const validateVoucherSchema = z.object({
   voucherCode: z
