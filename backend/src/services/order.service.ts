@@ -1,4 +1,4 @@
-import { withTransaction } from '../config/database';
+import { withTransaction, type Executor } from '../config/database';
 import { ROLES } from '../constants/auth.constant';
 import { CANCELLABLE, ORDER_STATUS_LABEL, type OrderStatus } from '../constants/order.constant';
 import { AppError } from '../errors/AppError';
@@ -19,6 +19,22 @@ import { VOUCHER_MESSAGE, computeInvoiceDiscount, priceLines, type PricedLine } 
 
 import { searchCache, SEARCH_TTL, invalidateAfter } from './cache.service';
 const NOT_FOUND = () => AppError.notFound('Không tìm thấy đơn hàng', 'ORDER_NOT_FOUND');
+
+/** Gửi thông báo trong app cho khách khi nhân viên/admin đổi trạng thái đơn (chạy chung transaction với việc đổi trạng thái). */
+async function notifyOrderStatus(
+  auth: AuthUser,
+  customerId: number | null,
+  invoiceId: number,
+  title: string,
+  content: string,
+  tx: Executor,
+) {
+  if (!customerId || !auth.employeeId) return; // đơn khách vãng lai (POS) hoặc người thao tác không phải nhân viên thì bỏ qua
+  await notificationRepository.createForCustomer(
+    { title, content, notificationType: 'ORDER', linkUrl: `/orders/${invoiceId}`, customerId, createdByEmployeeId: auth.employeeId },
+    tx,
+  );
+}
 const isStaff = (a: AuthUser) => a.role === ROLES.ADMIN || a.role === ROLES.SALES;
 
 function customerIdOf(auth: AuthUser): number {
@@ -330,6 +346,13 @@ export const orderService = {
 
       await orderRepository.changeStatus({ invoiceId: id, newStatus: 'DELIVERED', userId: auth.userId, note: note ?? 'Giao hàng thành công' }, tx);
       if (row.customerId) await orderRepository.addTotalPurchased(row.customerId, row.amountPayable, tx); // cộng total_purchased
+
+      await notifyOrderStatus(
+        auth, row.customerId, id,
+        `Đơn hàng #${id} đã giao thành công`,
+        `Đơn hàng #${id} của bạn đã được giao thành công. Cảm ơn bạn đã mua sắm, đừng quên đánh giá sản phẩm nhé!`,
+        tx,
+      );
     });
     return this.getOrder(auth, id);
   },
@@ -343,6 +366,15 @@ export const orderService = {
       if (row.orderStatus !== from) throw stateError(row.orderStatus, action);
 
       await orderRepository.changeStatus({ invoiceId: id, newStatus: to, userId: auth.userId, note: note ?? null }, tx);
+
+      if (to === 'CONFIRMED') {
+        await notifyOrderStatus(
+          auth, row.customerId, id,
+          `Đơn hàng #${id} đã được xác nhận`,
+          `Cửa hàng đã xác nhận đơn hàng #${id} của bạn và đang chuẩn bị hàng để giao.`,
+          tx,
+        );
+      }
     });
     return this.getOrder(auth, id);
   },

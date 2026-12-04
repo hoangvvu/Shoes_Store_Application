@@ -3,6 +3,7 @@ import { NavIcon } from '../../components/common/NavIcon';
 import { productService } from '../../services/product.service';
 import { promotionService } from '../../services/promotion.service';
 import type { ProductListItem } from '../../types/product';
+import PromotionNotifyModal from './PromotionNotifyModal';
 import type {
   BatchVoucherParams,
   Promotion,
@@ -160,6 +161,7 @@ export default function AdminPromotionsPage() {
   const [singleVoucherLimit, setSingleVoucherLimit] = useState<number | ''>(100);
 
   const [isBatchModalOpen, setIsBatchModalOpen] = useState(false);
+  const [isNotifyOpen, setIsNotifyOpen] = useState(false);
   const [batchParams, setBatchParams] = useState<BatchVoucherParams>({
     count: 20,
     discountPercent: 10,
@@ -446,6 +448,14 @@ export default function AdminPromotionsPage() {
           </p>
         </div>
 
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+        <button
+          onClick={() => setIsNotifyOpen(true)}
+          className="btn btn--ghost"
+          style={{ padding: '10px 20px', borderRadius: '10px', fontSize: '15px', fontWeight: 700 }}
+        >
+          Gửi thông báo
+        </button>
         <button
           onClick={() => {
             setEditingPromo(null);
@@ -468,6 +478,7 @@ export default function AdminPromotionsPage() {
         >
           Tạo chương trình mới
         </button>
+        </div>
       </div>
 
       {/* 2. STATS KPI CARDS */}
@@ -1431,6 +1442,7 @@ export default function AdminPromotionsPage() {
                       Mã Voucher phát hành: <span style={{ color: '#6741d9' }}>{detailData.vouchers?.items.length ?? 0}</span>
                     </div>
 
+                    <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
                     <button
                       onClick={() => {
                         setGeneratedBatchCodes([]);
@@ -1450,6 +1462,7 @@ export default function AdminPromotionsPage() {
                     >
                       Sinh hàng loạt voucher tự động
                     </button>
+                    </div>
                   </div>
 
                   {/* Form tạo mã thủ công */}
@@ -1881,6 +1894,15 @@ export default function AdminPromotionsPage() {
             )}
           </div>
         </div>
+      )}
+
+      {/* 8. MODAL GỬI THÔNG BÁO KHUYẾN MÃI */}
+      {isNotifyOpen && (
+        <PromotionNotifyModal
+          defaultPromotionId={selectedPromoId ?? undefined}
+          onClose={() => setIsNotifyOpen(false)}
+          onSent={() => undefined}
+        />
       )}
     </div>
   );

@@ -34,7 +34,6 @@ export const MENUS: Record<EmployeeRole, MenuItem[]> = {
     { label: 'Đơn hàng', path: '/sales/orders', icon: 'cart' },
     { label: 'Hóa đơn', path: '/sales/invoices', icon: 'card' },
     { label: 'Khách hàng', path: '/sales/customers', icon: 'user' },
-    { label: 'Thanh toán', path: '/sales/payments', icon: 'card' },
     { label: 'Đổi trả', path: '/sales/returns', icon: 'return' },
     { label: 'Sản phẩm', path: '/sales/products', icon: 'box' },
     { label: 'Đánh giá', path: '/sales/reviews', icon: 'star' },
@@ -45,9 +44,6 @@ export const MENUS: Record<EmployeeRole, MenuItem[]> = {
     { label: 'Tồn kho', path: '/warehouse/inventory', icon: 'warehouse' },
     { label: 'Nhập kho', path: '/warehouse/receipts', icon: 'box' },
     { label: 'Nhà cung cấp', path: '/warehouse/suppliers', icon: 'truck' },
-    { label: 'Kiểm kê', path: '/warehouse/stocktake', icon: 'clipboard' },
-    { label: 'Thẻ kho', path: '/warehouse/stock-cards', icon: 'book' },
-    { label: 'Hàng trả', path: '/warehouse/returns', icon: 'return' },
     { label: 'Báo cáo kho', path: '/warehouse/reports', icon: 'chart' },
   ],
 };

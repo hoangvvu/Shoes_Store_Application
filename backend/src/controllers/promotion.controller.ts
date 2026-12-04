@@ -92,6 +92,12 @@ export const promotionController = {
     });
   },
 
+  async notifyPromotion(req: Request, res: Response) {
+    const promoId = Number(req.params.id);
+    const result = await promotionService.notifyPromotion(req.user!, promoId, req.body);
+    res.status(201).json({ success: true, data: result, message: result.message });
+  },
+
   async toggleVoucherStatus(req: Request, res: Response) {
     const { code } = req.params;
     const { isDeleted } = req.body;

@@ -89,6 +89,22 @@ export const promotionService = {
     return data.data;
   },
 
+  /** "Lưu & Gửi thông báo" cho 1 chương trình khuyến mãi bất kỳ. productId (loại PRODUCT) → khách bấm thông báo mở trang sản phẩm. */
+  async notifyPromotion(
+    id: number,
+    payload: {
+      title: string;
+      content: string;
+      targetType: 'ALL' | 'SELECTED';
+      customerIds?: number[];
+      productId?: number;
+      channels?: 'IN_APP'[];
+    },
+  ): Promise<{ notificationId: number; message: string }> {
+    const { data } = await api.post(`/promotions/${id}/notify`, payload);
+    return data.data;
+  },
+
   async toggleVoucherStatus(code: string, isDeleted: boolean): Promise<void> {
     await api.patch(`/vouchers/${code}/status`, { isDeleted });
   },
