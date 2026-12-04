@@ -79,7 +79,6 @@ export function ReviewManager({ canDelete }: { canDelete: boolean }) {
           <input className="search" placeholder="Tìm theo bình luận, khách, sản phẩm…" value={draft.q} onChange={set('q')} />
           <select className="select" value={draft.status} onChange={set('status')} aria-label="Trạng thái">
             <option value="">Tất cả trạng thái</option>
-            <option value="PENDING">Chờ duyệt</option>
             <option value="APPROVED">Đang hiển thị</option>
             <option value="HIDDEN">Đã ẩn</option>
           </select>
@@ -119,9 +118,8 @@ export function ReviewManager({ canDelete }: { canDelete: boolean }) {
                 )}
 
                 <div className="review-card__actions">
-                  {r.status !== 'APPROVED' && <button className="btn btn--primary" onClick={() => changeStatus(r, 'APPROVED')}>Duyệt</button>}
+                  {r.status !== 'APPROVED' && <button className="btn btn--primary" onClick={() => changeStatus(r, 'APPROVED')}>Hiện lại</button>}
                   {r.status !== 'HIDDEN' && <button className="btn btn--ghost" onClick={() => changeStatus(r, 'HIDDEN')}>Ẩn</button>}
-                  {r.status === 'APPROVED' && <button className="btn btn--ghost" onClick={() => changeStatus(r, 'PENDING')}>Chuyển chờ duyệt</button>}
                   <button className="btn btn--ghost" onClick={() => setReplyId(r.reviewId)}>Phản hồi ({r.replies.length})</button>
                   {canDelete && <button className="btn btn--danger" onClick={() => remove(r)}>Xóa</button>}
                 </div>

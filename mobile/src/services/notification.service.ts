@@ -11,12 +11,25 @@ export interface NotificationItem {
   createdAt: string;
 }
 
+/** Chống cache GET (iOS/Android/trình duyệt có thể trả bản cũ) và chống request treo vô hạn. */
+const noCache = () => ({ params: { _t: Date.now() }, timeout: 8_000 });
+
 export const notificationService = {
+  /** Giống getUnreadCount nhưng ném lỗi khi gọi API thất bại (để store giữ số cũ khi mất mạng). */
+  async fetchUnreadCount(): Promise<number> {
+    const res = await api.get<{ unreadCount?: number; data?: { unreadCount: number } }>(
+      '/me/notifications/unread-count',
+      noCache(),
+    );
+    return res.data?.unreadCount ?? res.data?.data?.unreadCount ?? 0;
+  },
+
   /** Lấy số lượng thông báo chưa đọc của khách */
   async getUnreadCount(): Promise<number> {
     try {
       const res = await api.get<{ unreadCount?: number; data?: { unreadCount: number } }>(
         '/me/notifications/unread-count',
+        noCache(),
       );
       return res.data?.unreadCount ?? res.data?.data?.unreadCount ?? 0;
     } catch {
@@ -30,7 +43,7 @@ export const notificationService = {
       items?: NotificationItem[];
       total?: number;
       data?: { items: NotificationItem[]; pagination?: { total: number }; total?: number };
-    }>(`/me/notifications?page=${page}&size=${size}`);
+    }>(`/me/notifications?page=${page}&size=${size}`, noCache());
 
     const items = res.data?.items ?? res.data?.data?.items ?? [];
     const total =

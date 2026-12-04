@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { productService } from '../../services/product.service';
 import { promotionService } from '../../services/promotion.service';
 import type { ProductListItem } from '../../types/product';
+import PromotionNotifyModal from './PromotionNotifyModal';
 import type {
   DiscountType,
   Promotion,
@@ -268,6 +269,48 @@ export default function AdminPromotionsPage() {
     appliedFilters.maxDiscount !== '' ||
     appliedFilters.sortBy !== 'newest';
 
+  // Modal Thêm/Sửa CTKM
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingPromo, setEditingPromo] = useState<Promotion | null>(null);
+  const [formData, setFormData] = useState<PromotionFormParams>({
+    promotionName: '',
+    promoType: 'PRODUCT',
+    startDate: new Date().toISOString().slice(0, 10),
+    endDate: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
+    isActive: true,
+  });
+
+  // Modal Chi tiết & Cấu hình (Sản phẩm / Bậc HĐ / Voucher)
+  const [selectedPromoId, setSelectedPromoId] = useState<number | null>(null);
+  const [detailData, setDetailData] = useState<PromotionDetailResponse | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+
+  // Dành cho tab PRODUCT: Danh sách tất cả sản phẩm để chọn
+  const [allProducts, setAllProducts] = useState<ProductListItem[]>([]);
+  const [selectedProductId, setSelectedProductId] = useState<number | ''>('');
+  const [productDiscount, setProductDiscount] = useState<number>(10);
+
+  // Dành cho tab INVOICE: Thêm bậc
+  const [tierMinAmount, setTierMinAmount] = useState<number>(500000);
+  const [tierDiscount, setTierDiscount] = useState<number>(5);
+
+  // Dành cho tab VOUCHER: Thêm mã đơn lẻ & Sinh hàng loạt
+  const [singleVoucherCode, setSingleVoucherCode] = useState('');
+  const [singleVoucherPct, setSingleVoucherPct] = useState(10);
+  const [singleVoucherLimit, setSingleVoucherLimit] = useState<number | ''>(100);
+
+  const [isBatchModalOpen, setIsBatchModalOpen] = useState(false);
+  const [isNotifyOpen, setIsNotifyOpen] = useState(false);
+  const [batchParams, setBatchParams] = useState<BatchVoucherParams>({
+    count: 20,
+    discountPercent: 10,
+    usageLimit: 1,
+    prefix: 'SALE',
+    codeLength: 8,
+  });
+  const [generatedBatchCodes, setGeneratedBatchCodes] = useState<string[]>([]);
+
+  // Tải danh sách khuyến mãi theo appliedFilters
   const fetchPromotions = async () => {
     setLoading(true);
     try {
@@ -711,6 +754,14 @@ export default function AdminPromotionsPage() {
           </p>
         </div>
 
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+        <button
+          onClick={() => setIsNotifyOpen(true)}
+          className="btn btn--ghost"
+          style={{ padding: '10px 20px', borderRadius: '10px', fontSize: '15px', fontWeight: 700 }}
+        >
+          Gửi thông báo
+        </button>
         <button
           type="button"
           onClick={() => {
@@ -733,6 +784,7 @@ export default function AdminPromotionsPage() {
         >
           + Tạo chương trình mới
         </button>
+        </div>
       </div>
 
       {/* 2. STATS KPI CARDS */}
@@ -1763,38 +1815,28 @@ export default function AdminPromotionsPage() {
                           </div>
                         )}
 
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-                          <div style={{ fontSize: '12px', color: '#475066' }}>
-                            {selectedProductObj ? (
-                              <>
-                                Giá sau giảm dự kiến:{' '}
-                                <strong style={{ color: '#0ca678' }}>
-                                  {formatVnd(
-                                    computePreviewSalePrice(
-                                      selectedProductObj.currentPrice,
-                                      productDiscountType,
-                                      productDiscountPct,
-                                      productFixedAmount,
-                                      productMaxDiscount,
-                                    ),
-                                  )}
-                                </strong>
-                              </>
-                            ) : (
-                              'Chọn sản phẩm để xem giá sau giảm'
-                            )}
-                          </div>
-                          <button
-                            type="button"
-                            onClick={handleAddProduct}
-                            disabled={!selectedProductId}
-                            className="btn btn--primary"
-                            style={{ padding: '8px 14px', borderRadius: '8px', background: '#0ca678', fontSize: '13px', fontWeight: 700 }}
-                          >
-                            + Thêm SP
-                          </button>
-                        </div>
-                      </div>
+                    <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                    <button
+                      onClick={() => {
+                        setGeneratedBatchCodes([]);
+                        setIsBatchModalOpen(true);
+                      }}
+                      style={{
+                        padding: '9px 16px',
+                        borderRadius: '8px',
+                        background: '#6741d9',
+                        color: '#fff',
+                        border: 0,
+                        fontWeight: 700,
+                        fontSize: '13.5px',
+                        cursor: 'pointer',
+                        boxShadow: '0 4px 12px rgba(103,65,217,0.25)',
+                      }}
+                    >
+                      Sinh hàng loạt voucher tự động
+                    </button>
+                    </div>
+                  </div>
 
                       <div style={{ overflowX: 'auto', border: '1px solid #e3e8f2', borderRadius: '10px' }}>
                         <table className="table" style={{ margin: 0, fontSize: '13px' }}>
@@ -2341,6 +2383,153 @@ export default function AdminPromotionsPage() {
         </div>
       )}
 
+      {/* 7. MODAL SINH VOUCHER HÀNG LOẠT */}
+      {isBatchModalOpen && (
+        <div className="modal-overlay">
+          <div className="modal" style={{ maxWidth: '560px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+              <h2 className="modal__title" style={{ margin: 0 }}>
+                Sinh mã Voucher hàng loạt tự động
+              </h2>
+              <button
+                type="button"
+                onClick={() => setIsBatchModalOpen(false)}
+                style={{ background: 'none', border: 0, fontSize: '18px', cursor: 'pointer', color: '#8a93a7' }}
+              >
+                ✕
+              </button>
+            </div>
+
+            {generatedBatchCodes.length === 0 ? (
+              <div className="form">
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                  <div className="field">
+                    <label>Số lượng mã cần sinh:</label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="500"
+                      value={batchParams.count}
+                      onChange={(e) => setBatchParams({ ...batchParams, count: Number(e.target.value) })}
+                    />
+                  </div>
+                  <div className="field">
+                    <label>Phần trăm giảm (%):</label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="100"
+                      value={batchParams.discountPercent}
+                      onChange={(e) => setBatchParams({ ...batchParams, discountPercent: Number(e.target.value) })}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                  <div className="field">
+                    <label>Tiền tố mã (VD: VIP, TET):</label>
+                    <input
+                      type="text"
+                      placeholder="Tùy chọn"
+                      value={batchParams.prefix}
+                      onChange={(e) => setBatchParams({ ...batchParams, prefix: e.target.value.toUpperCase() })}
+                    />
+                  </div>
+                  <div className="field">
+                    <label>Lượt dùng tối đa mỗi mã:</label>
+                    <input
+                      type="number"
+                      min="1"
+                      placeholder="1 (dùng 1 lần)"
+                      value={batchParams.usageLimit ?? ''}
+                      onChange={(e) =>
+                        setBatchParams({
+                          ...batchParams,
+                          usageLimit: e.target.value ? Number(e.target.value) : null,
+                        })
+                      }
+                    />
+                  </div>
+                </div>
+
+                <p style={{ margin: '4px 0', fontSize: '12.5px', color: '#8a93a7' }}>
+                  Lưu ý: Mã được tạo tự động từ bộ ký tự đã loại trừ <code>0, O, 1, I</code> để tránh nhầm lẫn khi người dùng gõ tay.
+                </p>
+
+                <div className="form__actions" style={{ marginTop: '16px' }}>
+                  <button type="button" onClick={() => setIsBatchModalOpen(false)} className="btn btn--ghost">
+                    Hủy
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleGenerateBatch}
+                    className="btn btn--primary"
+                    style={{ background: '#6741d9' }}
+                  >
+                    Bắt đầu sinh mã
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div>
+                <div style={{ background: '#e3f7ec', color: '#168a4f', padding: '12px 16px', borderRadius: '8px', fontWeight: 700, marginBottom: '14px' }}>
+                  Đã sinh thành công {generatedBatchCodes.length} mã voucher mới!
+                </div>
+
+                <div
+                  style={{
+                    maxHeight: '220px',
+                    overflowY: 'auto',
+                    background: '#f8f9fc',
+                    border: '1px solid #e3e8f2',
+                    borderRadius: '8px',
+                    padding: '12px',
+                    fontFamily: 'monospace',
+                    fontSize: '13px',
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))',
+                    gap: '6px',
+                    marginBottom: '16px',
+                  }}
+                >
+                  {generatedBatchCodes.map((c) => (
+                    <div key={c} style={{ background: '#fff', padding: '4px 8px', borderRadius: '4px', border: '1px solid #d9deea', textAlign: 'center' }}>
+                      {c}
+                    </div>
+                  ))}
+                </div>
+
+                <div className="form__actions">
+                  <button
+                    onClick={() => {
+                      navigator.clipboard.writeText(generatedBatchCodes.join('\n'));
+                      alert('Đã sao chép tất cả các mã vào bộ nhớ tạm!');
+                    }}
+                    className="btn btn--ghost"
+                  >
+                    Sao chép tất cả mã
+                  </button>
+                  <button
+                    onClick={() => setIsBatchModalOpen(false)}
+                    className="btn btn--primary"
+                  >
+                    Hoàn tất
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 8. MODAL GỬI THÔNG BÁO KHUYẾN MÃI */}
+      {isNotifyOpen && (
+        <PromotionNotifyModal
+          defaultPromotionId={selectedPromoId ?? undefined}
+          onClose={() => setIsNotifyOpen(false)}
+          onSent={() => undefined}
+        />
+      )}
     </div>
   );
 }

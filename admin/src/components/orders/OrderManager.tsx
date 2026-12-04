@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { type ChangeEvent, useCallback, useEffect, useState } from 'react';
 import { orderService } from '../../services/order.service';
 import type { Paged } from '../../types/customer';
 import type { Channel, OrderListItem, OrderStatus } from '../../types/order';
@@ -6,13 +6,12 @@ import { useSearchFilters } from '../../hooks/useSearchFilters';
 import { getErrorMessage } from '../../utils/error';
 import { formatDateTime, formatVnd } from '../../utils/format';
 import { PAYMENT_STATUS_LABEL, STATUS_OPTIONS } from '../../utils/order';
-import { PageHeader } from '../common/PageHeader';
-import { SearchBar } from '../common/SearchBar';
-import { Pagination } from '../tables/Pagination';
+import { FilterPanel } from '../common/FilterPanel';
+import { PageNumbers } from '../tables/PageNumbers';
 import { OrderDetailPanel } from './OrderDetailPanel';
 import { OrderStatusBadge } from './OrderStatusBadge';
 
-const SIZE = 10;
+const SIZE = 15;
 
 interface Filters {
   q: string;
@@ -71,37 +70,59 @@ export function OrderManager(_props: { basePath?: string }) {
     apply();
   }
 
+  const [clearing, setClearing] = useState(false);
+  function clearFilters() {
+    setError('');
+    (Object.keys(EMPTY) as (keyof Filters)[]).forEach((k) => set(k)({ target: { value: '' } } as unknown as ChangeEvent<HTMLInputElement>));
+    setClearing(true);
+  }
+  useEffect(() => {
+    if (clearing && Object.values(draft).every((v) => v === '')) {
+      apply();
+      setClearing(false);
+    }
+  }, [clearing, draft, apply]);
+
   return (
     <>
-      <PageHeader title="Đơn hàng" />
-      <div style={{ display: 'grid', gridTemplateColumns: selectedId ? 'minmax(0, 1fr) 460px' : 'minmax(0, 1fr)', gap: 20, alignItems: 'start' }}>
-        <div className="card" style={{ marginBottom: 0, minWidth: 0 }}>
-          <SearchBar
-            onSearch={search}
-            hint={pending ? 'Bạn đã đổi tiêu chí, bấm "Tìm kiếm" để cập nhật kết quả.' : undefined}
-          >
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, width: '100%', alignItems: 'center' }}>
-              <input className="search" placeholder="Mã đơn, tên khách, SĐT…" value={draft.q} onChange={set('q')} style={{ flex: '1 1 200px', minWidth: 180 }} />
-              <select className="select" value={draft.status} onChange={set('status')} aria-label="Trạng thái" style={{ flex: '1 1 140px', minWidth: 130 }}>
-                {STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-              </select>
-              <select className="select" value={draft.channel} onChange={set('channel')} aria-label="Kênh bán" style={{ flex: '1 1 130px', minWidth: 120 }}>
-                <option value="">Tất cả kênh</option>
-                <option value="ONLINE">Online</option>
-                <option value="POS">Tại quầy (POS)</option>
-              </select>
-              <label className="date-filter" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>Từ <input type="date" value={draft.from} onChange={set('from')} /></label>
-              <label className="date-filter" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>Đến <input type="date" value={draft.to} onChange={set('to')} /></label>
-            </div>
-          </SearchBar>
 
-          {error && <p className="form-error">{error}</p>}
-          <div className="table-wrap">
+      <FilterPanel
+        placeholder="Mã đơn, tên khách, SĐT…"
+        value={draft.q}
+        onChange={(value) => set('q')({ target: { value } } as unknown as ChangeEvent<HTMLInputElement>)}
+        onSearch={search}
+        onClear={clearFilters}
+        summary={data ? <>Tìm thấy <strong>{data.total}</strong> đơn hàng</> : null}
+        advanced={
+          <>
+            <select className="select" value={draft.status} onChange={set('status')} aria-label="Trạng thái" style={{ width: '100%', height: 36 }}>
+              {STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+            <select className="select" value={draft.channel} onChange={set('channel')} aria-label="Kênh bán" style={{ width: '100%', height: 36 }}>
+              <option value="">Tất cả kênh</option>
+              <option value="ONLINE">Online</option>
+              <option value="POS">Tại quầy (POS)</option>
+            </select>
+            <label className="date-filter" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>Từ <input type="date" value={draft.from} onChange={set('from')} style={{ flex: 1, minWidth: 0, height: 36 }} /></label>
+            <label className="date-filter" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>Đến <input type="date" value={draft.to} onChange={set('to')} style={{ flex: 1, minWidth: 0, height: 36 }} /></label>
+          </>
+        }
+      />
+      {pending && (
+        <p className="muted" style={{ margin: '8px 0 0', fontSize: '0.85em' }}>
+          Bạn đã đổi tiêu chí, bấm "Lọc" để cập nhật kết quả.
+        </p>
+      )}
+
+      <div className="card" style={{ marginBottom: 0, minWidth: 0 }}>
+        {error && <p className="form-error">{error}</p>}
+        <div style={{ display: 'grid', gridTemplateColumns: selectedId ? 'minmax(0, 1fr) 460px' : 'minmax(0, 1fr)', gap: 20, alignItems: 'stretch', minHeight: 'max(640px, calc(100vh - 220px))' }}>
+          <div className="table-wrap" style={{ minWidth: 0, border: '1px solid #e2e8f0', borderRadius: 8, overflowX: 'auto' }}>
             <table className="table">
               <thead>
-                <tr>
-                  <th>Mã đơn</th><th>Ngày tạo</th><th>Kênh</th><th>Khách hàng</th><th>Trạng thái</th>
-                  <th>Thanh toán</th><th className="num">Phải trả</th>
+                <tr style={{ background: '#f8fafc' }}>
+                  <th>Mã đơn</th><th>Ngày tạo</th><th className="num">Phải trả</th><th>Kênh</th><th>Khách hàng</th>
+                  <th>Trạng thái</th><th>Thanh toán</th>
                 </tr>
               </thead>
               <tbody>
@@ -117,24 +138,32 @@ export function OrderManager(_props: { basePath?: string }) {
                   >
                     <td><strong>#{o.invoiceId}</strong></td>
                     <td>{formatDateTime(o.invoiceDate)}</td>
+                    <td className="num">{formatVnd(o.amountPayable)}</td>
                     <td>{o.channel === 'POS' ? 'Tại quầy' : 'Online'}</td>
                     <td>{o.customerName ?? 'Khách lẻ'}</td>
                     <td><OrderStatusBadge status={o.orderStatus} /></td>
                     <td>{PAYMENT_STATUS_LABEL[o.paymentStatus] ?? o.paymentStatus}</td>
-                    <td className="num">{formatVnd(o.amountPayable)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          {data && <Pagination page={data.page} totalPages={data.totalPages} total={data.total} onChange={setPage} />}
-        </div>
 
-        {selectedId !== null && (
-          <aside style={{ position: 'sticky', top: 16, maxHeight: 'calc(100vh - 32px)', overflowY: 'auto', minWidth: 0, width: '100%' }}>
-            <OrderDetailPanel orderId={selectedId} onClose={() => setSelectedId(null)} onChanged={() => void load(true)} />
-          </aside>
-        )}
+          {selectedId !== null && (
+            <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, border: '1px solid #e2e8f0', borderRadius: 8, overflow: 'hidden' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#f8fafc', padding: '0 8px 0 14px', height: 38, boxSizing: 'border-box', borderBottom: '1px solid #e2e8f0' }}>
+                <span className="muted" style={{ fontWeight: 600, fontSize: '0.8em', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Chi tiết</span>
+                <button type="button" className="btn btn--ghost btn--small" style={{ height: 26, minWidth: 26, padding: '0 6px', lineHeight: 1 }} onClick={() => setSelectedId(null)} aria-label="Đóng">✕</button>
+              </div>
+              <div style={{ position: 'relative', flex: 1, minHeight: 0 }}>
+                <div style={{ position: 'absolute', inset: 0, overflowY: 'auto', padding: 12 }}>
+                  <OrderDetailPanel orderId={selectedId} onChanged={() => void load(true)} />
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+        {data && <PageNumbers page={data.page} totalPages={data.totalPages} total={data.total} onChange={setPage} />}
       </div>
     </>
   );

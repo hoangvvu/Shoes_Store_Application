@@ -183,3 +183,37 @@ export const validateVoucherSchema = z.object({
 export const voucherCodeParam = z.object({
   code: z.string().trim().min(1, 'Mã voucher không hợp lệ'),
 });
+
+/** "Lưu & Gửi thông báo" cho 1 chương trình khuyến mãi (mọi loại). Hiện chỉ hỗ trợ kênh thông báo trong app (IN_APP). */
+export const notifyPromotionSchema = z
+  .object({
+    title: z
+      .string({ required_error: 'Vui lòng nhập tiêu đề thông báo' })
+      .trim()
+      .min(1, 'Tiêu đề không được để trống')
+      .max(150, 'Tiêu đề tối đa 150 ký tự'),
+    content: z
+      .string({ required_error: 'Vui lòng nhập nội dung thông báo' })
+      .trim()
+      .min(1, 'Nội dung không được để trống')
+      .max(1000, 'Nội dung tối đa 1000 ký tự'),
+    targetType: z.enum(['ALL', 'SELECTED'], {
+      errorMap: () => ({ message: 'Đối tượng nhận phải là ALL hoặc SELECTED' }),
+    }),
+    customerIds: z.array(z.coerce.number().int().positive()).optional(),
+    /** Chỉ dùng cho chương trình loại PRODUCT: đính kèm 1 sản phẩm của chương trình. */
+    productId: z.coerce.number().int().positive('Mã sản phẩm không hợp lệ').optional(),
+    channels: z
+      .array(z.enum(['IN_APP'], { errorMap: () => ({ message: 'Hiện chỉ hỗ trợ kênh thông báo trong app (IN_APP)' }) }))
+      .optional()
+      .default(['IN_APP']),
+  })
+  .superRefine((data, ctx) => {
+    if (data.targetType === 'SELECTED' && (!data.customerIds || data.customerIds.length === 0)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Vui lòng chọn ít nhất 1 khách hàng khi đối tượng nhận là "Chọn khách hàng"',
+        path: ['customerIds'],
+      });
+    }
+  });

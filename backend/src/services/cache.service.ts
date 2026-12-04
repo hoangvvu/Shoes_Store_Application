@@ -1,13 +1,4 @@
 import { createHash } from 'crypto';
-
-/**
- * CacheService dùng chung CHO CHỨC NĂNG TÌM KIẾM (danh sách có từ khóa / bộ lọc / phân trang).
- * - In-memory, LRU, TTL, single-flight (nhiều request cùng key chỉ chạy 1 truy vấn DB).
- * - Mỗi namespace có "version": invalidate chỉ tăng version nên kết quả của truy vấn đang chạy dở
- *   (bắt đầu trước khi CRUD commit) sẽ không bao giờ được đọc lại.
- * - Chỉ đúng với MỘT instance Node. Chạy nhiều instance thì thay phần lưu trữ bằng Redis (giữ nguyên interface).
- * - Tắt cache bằng biến môi trường SEARCH_CACHE_ENABLED=false.
- */
 export type CacheNamespace = 'products' | 'inventory' | 'customers' | 'employees' | 'suppliers' | 'reviews' | 'orders';
 
 /** TTL chỉ là lưới an toàn; tính đúng đắn do invalidate sau CRUD đảm bảo. */

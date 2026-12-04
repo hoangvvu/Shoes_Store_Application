@@ -10,6 +10,8 @@ import {
   type PromotionTierItem,
   type PromotionVoucherItem,
 } from '../repositories/promotion.repository';
+import type { AuthUser } from '../types/express';
+import { notificationService } from './notification.service';
 import type { DiscountType, VoucherDiscountType } from '../types/orderPromotion.types';
 import { calculateVoucherDiscountAmount, formatVoucherAppliedMessage } from './pricing.service';
 
@@ -264,6 +266,63 @@ export const promotionService = {
   async toggleVoucherStatus(code: string, isDeleted: boolean): Promise<void> {
     const ok = await promotionRepository.updateVoucherStatus(code.toUpperCase(), isDeleted);
     if (!ok) throw AppError.notFound('Không tìm thấy mã voucher');
+  },
+
+  /**
+   * "Lưu & Gửi thông báo" cho 1 chương trình khuyến mãi (PRODUCT / INVOICE / VOUCHER).
+   * Đối tượng: ALL hoặc SELECTED. Kênh hiện chỉ hỗ trợ thông báo trong app (IN_APP).
+   * Chương trình PRODUCT có thể đính kèm 1 sản phẩm: khách bấm thông báo sẽ mở trang chi tiết sản phẩm đó.
+   */
+  async notifyPromotion(
+    auth: AuthUser,
+    promoId: number,
+    data: {
+      title: string;
+      content: string;
+      targetType: 'ALL' | 'SELECTED';
+      customerIds?: number[];
+      productId?: number;
+      channels?: string[];
+    },
+  ): Promise<{ notificationId: number; message: string }> {
+    const promo = await promotionRepository.findById(promoId);
+    if (!promo) throw AppError.notFound('Chương trình khuyến mãi không tồn tại');
+
+    const channels = data.channels?.length ? data.channels : ['IN_APP'];
+    if (channels.some((c) => c !== 'IN_APP')) {
+      throw AppError.badRequest('Hiện chỉ hỗ trợ kênh thông báo trong app', 'CHANNEL_NOT_SUPPORTED');
+    }
+
+    const title = data.title.trim();
+    const content = data.content.trim();
+    if (!title || !content) throw AppError.badRequest('Tiêu đề và nội dung không được để trống');
+
+    if (data.targetType === 'SELECTED' && !data.customerIds?.length) {
+      throw AppError.badRequest('Vui lòng chọn ít nhất 1 khách hàng nhận thông báo', 'NO_RECIPIENTS');
+    }
+
+    // Đính kèm sản phẩm → link tới trang chi tiết sản phẩm trên mobile
+    let linkUrl: string | null = null;
+    if (data.productId) {
+      if (promo.promoType !== 'PRODUCT') {
+        throw AppError.badRequest('Chỉ chương trình khuyến mãi theo sản phẩm mới đính kèm được sản phẩm', 'PRODUCT_NOT_ALLOWED');
+      }
+      const products = await promotionRepository.getProducts(promoId);
+      if (!products.some((p) => p.productId === data.productId)) {
+        throw AppError.badRequest('Sản phẩm không thuộc chương trình khuyến mãi này', 'PRODUCT_NOT_IN_PROMOTION');
+      }
+      linkUrl = `/products/${data.productId}`;
+    }
+
+    return notificationService.createNotification(auth, {
+      title,
+      content,
+      notificationType: 'PROMOTION',
+      targetType: data.targetType,
+      customerIds: data.targetType === 'SELECTED' ? data.customerIds : undefined,
+      promotionId: promoId,
+      linkUrl,
+    });
   },
 
   async getActivePromotions(): Promise<PromotionRow[]> {

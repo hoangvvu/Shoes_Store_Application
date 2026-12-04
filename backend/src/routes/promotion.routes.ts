@@ -9,6 +9,7 @@ import {
   createPromotionSchema,
   createVoucherSchema,
   generateBatchVouchersSchema,
+  notifyPromotionSchema,
   syncPromotionProductsSchema,
   syncPromotionTiersSchema,
   updatePromotionSchema,
@@ -74,6 +75,14 @@ promotionsRouter.post(
   validate(idParam, 'params'),
   validate(generateBatchVouchersSchema),
   h(promotionController.generateBatchVouchers),
+);
+
+// Gửi thông báo khuyến mãi (mọi loại) cho khách (ALL hoặc danh sách chọn) — POST /api/v1/promotions/:id/notify
+promotionsRouter.post(
+  '/:id/notify',
+  validate(idParam, 'params'),
+  validate(notifyPromotionSchema),
+  promotionController.notifyPromotion,
 );
 
 // ================= ADMIN VOUCHERS MANAGEMENT =================

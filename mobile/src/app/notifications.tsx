@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   FlatList,
   Pressable,
   RefreshControl,
@@ -12,12 +13,21 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import {
   notificationService,
   type NotificationItem,
 } from '@/services/notification.service';
+import { useNotificationStore } from '@/store/useNotificationStore';
 import { colors } from '@/theme';
+
+/** Khoảng thời gian tự tải lại danh sách khi màn hình đang mở. */
+const POLL_MS = 5_000;
+/** Request quá lâu coi như treo, cho phép tải lại để polling không bị kẹt. */
+const STUCK_MS = 10_000;
+
+/** Đồng bộ lại số chưa đọc (chuông ở trang chủ) với server. */
+const refreshBadge = () => void useNotificationStore.getState().refresh();
 
 export default function NotificationsScreen() {
   const router = useRouter();
@@ -28,21 +38,53 @@ export default function NotificationsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [filter, setFilter] = useState<'ALL' | 'UNREAD'>('ALL');
 
+  // Các thao tác đang chờ server xác nhận: poll không được ghi đè lại trạng thái cũ
+  const pendingReadRef = useRef<Set<number>>(new Set());
+  const pendingDeleteRef = useRef<Set<number>>(new Set());
+  const markAllPendingRef = useRef(false);
+  const inFlightRef = useRef(0); // thời điểm bắt đầu request đang chạy (0 = rảnh)
+
   const loadData = useCallback(async () => {
+    if (inFlightRef.current && Date.now() - inFlightRef.current < STUCK_MS) {
+      setRefreshing(false);
+      return;
+    }
+    inFlightRef.current = Date.now();
     try {
       const res = await notificationService.list(1, 50);
-      setItems(res.items);
+      setItems(
+        res.items
+          .filter((x) => !pendingDeleteRef.current.has(x.notificationId))
+          .map((x) =>
+            markAllPendingRef.current || pendingReadRef.current.has(x.notificationId)
+              ? { ...x, isRead: true }
+              : x,
+          ),
+      );
+      refreshBadge();
     } catch {
       // Bỏ qua lỗi mạng im lặng
     } finally {
+      inFlightRef.current = 0;
       setLoading(false);
       setRefreshing(false);
     }
   }, []);
 
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+  // Tải ngay khi focus, rồi tự tải lại định kỳ (im lặng) + khi app quay lại từ nền
+  useFocusEffect(
+    useCallback(() => {
+      void loadData();
+      const timer = setInterval(() => void loadData(), POLL_MS);
+      const sub = AppState.addEventListener('change', (state) => {
+        if (state === 'active') void loadData();
+      });
+      return () => {
+        clearInterval(timer);
+        sub.remove();
+      };
+    }, [loadData]),
+  );
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
@@ -56,7 +98,13 @@ export default function NotificationsScreen() {
           x.notificationId === item.notificationId ? { ...x, isRead: true } : x,
         ),
       );
-      notificationService.markAsRead(item.notificationId).catch(() => {});
+      const id = item.notificationId;
+      pendingReadRef.current.add(id);
+      notificationService
+        .markAsRead(id)
+        .then(refreshBadge)
+        .catch(() => {})
+        .finally(() => pendingReadRef.current.delete(id));
     }
 
     if (item.linkUrl) {
@@ -73,9 +121,13 @@ export default function NotificationsScreen() {
     if (!hasUnread) return;
 
     setItems((prev) => prev.map((x) => ({ ...x, isRead: true })));
+    markAllPendingRef.current = true;
     try {
       await notificationService.markAllAsRead();
+      markAllPendingRef.current = false;
+      refreshBadge();
     } catch {
+      markAllPendingRef.current = false;
       Alert.alert('Lỗi', 'Không thể đánh dấu đã đọc tất cả, vui lòng thử lại.');
       loadData();
     }
@@ -89,7 +141,12 @@ export default function NotificationsScreen() {
         style: 'destructive',
         onPress: async () => {
           setItems((prev) => prev.filter((x) => x.notificationId !== notificationId));
-          notificationService.deleteNotification(notificationId).catch(() => {});
+          pendingDeleteRef.current.add(notificationId);
+          notificationService
+            .deleteNotification(notificationId)
+            .then(refreshBadge)
+            .catch(() => {})
+            .finally(() => pendingDeleteRef.current.delete(notificationId));
         },
       },
     ]);

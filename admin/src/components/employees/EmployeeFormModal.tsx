@@ -32,14 +32,14 @@ export function EmployeeFormModal({ employee, onClose, onSaved }: Props) {
 
   function validate(): string {
     if (f.fullName.trim().length < 2) return 'Họ tên tối thiểu 2 ký tự';
-    if (f.phone.trim()) {
-      const m = validatePhone(f.phone);
-      if (m) return m;
-    }
-    if (f.dateOfBirth) {
-      const m = validateBirthDate(f.dateOfBirth);
-      if (m) return m;
-    }
+    // Bắt buộc nhập đầy đủ thông tin nhân viên
+    if (!f.phone.trim()) return 'Vui lòng nhập số điện thoại';
+    const phoneMsg = validatePhone(f.phone);
+    if (phoneMsg) return phoneMsg;
+    if (!f.dateOfBirth) return 'Vui lòng nhập ngày sinh';
+    const dobMsg = validateBirthDate(f.dateOfBirth);
+    if (dobMsg) return dobMsg;
+    if (!f.address.trim()) return 'Vui lòng nhập địa chỉ';
 
     if (!isEdit) {
       if (!/^[A-Za-z0-9_.]{4,50}$/.test(f.username.trim())) return 'Tên đăng nhập 4–50 ký tự, chỉ gồm chữ, số, dấu _ hoặc .';
@@ -57,9 +57,9 @@ export function EmployeeFormModal({ employee, onClose, onSaved }: Props) {
     setSaving(true);
     const common = {
       fullName: f.fullName.trim(),
-      phone: f.phone.trim() || undefined,
-      dateOfBirth: f.dateOfBirth || undefined,
-      address: f.address.trim() || undefined,
+      phone: f.phone.trim(),
+      dateOfBirth: f.dateOfBirth,
+      address: f.address.trim(),
     };
     try {
       if (isEdit) await employeeService.update(employee.employeeId, common);
@@ -81,15 +81,15 @@ export function EmployeeFormModal({ employee, onClose, onSaved }: Props) {
             <input value={f.fullName} onChange={set('fullName')} autoFocus />
           </label>
           <label className="field">
-            <span>Số điện thoại</span>
+            <span>Số điện thoại *</span>
             <input value={f.phone} onChange={set('phone')} inputMode="tel" placeholder="0xxxxxxxxx" />
           </label>
           <label className="field">
-            <span>Ngày sinh</span>
+            <span>Ngày sinh *</span>
             <input type="date" value={f.dateOfBirth} max={latestBirthDate()} onChange={set('dateOfBirth')} />
           </label>
           <label className="field">
-            <span>Địa chỉ</span>
+            <span>Địa chỉ *</span>
             <input value={f.address} onChange={set('address')} maxLength={255} />
           </label>
         </div>
