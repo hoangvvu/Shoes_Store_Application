@@ -1,11 +1,13 @@
 import type {
-  BatchVoucherParams,
+  CreateVoucherParams,
   Promotion,
   PromotionDetailResponse,
   PromotionFormParams,
   PromotionProduct,
   PromotionTier,
   PromotionVoucher,
+  SyncPromotionProductInput,
+  SyncPromotionTierInput,
 } from '../types/promotion';
 import { api } from './api';
 
@@ -50,18 +52,12 @@ export const promotionService = {
     await api.delete(`/promotions/${id}`);
   },
 
-  async syncProducts(
-    id: number,
-    products: { productId: number; discountPercent: number }[],
-  ): Promise<PromotionProduct[]> {
+  async syncProducts(id: number, products: SyncPromotionProductInput[]): Promise<PromotionProduct[]> {
     const { data } = await api.put(`/promotions/${id}/products`, { products });
     return data.data;
   },
 
-  async syncTiers(
-    id: number,
-    tiers: { minInvoiceAmount: number; discountPercent: number }[],
-  ): Promise<PromotionTier[]> {
+  async syncTiers(id: number, tiers: SyncPromotionTierInput[]): Promise<PromotionTier[]> {
     const { data } = await api.put(`/promotions/${id}/tiers`, { tiers });
     return data.data;
   },
@@ -74,18 +70,8 @@ export const promotionService = {
     return data.data;
   },
 
-  async createVoucher(
-    id: number,
-    voucher: { voucherCode: string; discountPercent: number; usageLimit?: number | null },
-  ): Promise<void> {
-    await api.post(`/promotions/${id}/vouchers`, voucher);
-  },
-
-  async generateBatchVouchers(
-    id: number,
-    params: BatchVoucherParams,
-  ): Promise<{ generatedCount: number; codes: string[] }> {
-    const { data } = await api.post(`/promotions/${id}/vouchers/generate-batch`, params);
+  async createVoucher(id: number, voucher: CreateVoucherParams): Promise<{ voucherCode: string }> {
+    const { data } = await api.post(`/promotions/${id}/vouchers`, voucher);
     return data.data;
   },
 

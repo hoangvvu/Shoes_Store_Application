@@ -77,16 +77,17 @@ export const productService = {
 
     const variants = await productRepository.findVariantsByProductId(productId);
 
-    // Tính giá sau khuyến mãi tốt nhất (nếu có)
-    let finalPrice: number | null = null;
-    const promoMap = await orderPromotionRepository.bestProductPercents([productId]);
-    const pct = promoMap.get(productId) ?? 0;
-    if (pct > 0) {
-      finalPrice = Math.round((product.currentPrice * (100 - pct)) / 100);
-    }
+    // Tính giá sau khuyến mãi tốt nhất (hỗ trợ cả giảm % kèm tối đa và giảm tiền cố định)
+    const promoMap = await orderPromotionRepository.bestProductDiscounts([
+      { productId, unitPrice: product.currentPrice },
+    ]);
+    const best = promoMap.get(productId);
+    const finalPrice = best && best.unitDiscount > 0 ? Math.max(0, product.currentPrice - best.unitDiscount) : null;
+    const discountPercent = best?.effectivePercent ?? 0;
 
     return {
       ...product,
+      discountPercent,
       finalPrice,
       variants,
     };

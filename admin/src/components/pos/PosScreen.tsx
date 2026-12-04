@@ -114,7 +114,7 @@ export function PosScreen({ ordersPath }: { ordersPath: string }) {
 
   /* ---------- tính giá bằng backend (debounce, bỏ qua kết quả cũ) ---------- */
   const seq = useRef(0);
-  const refreshPreview = useCallback(async (lines: CartLine[], code: string) => {
+  const refreshPreview = useCallback(async (lines: CartLine[], code: string, customerId?: number) => {
     const mine = ++seq.current;
     if (!lines.length) {
       setPreview(null);
@@ -124,7 +124,11 @@ export function PosScreen({ ordersPath }: { ordersPath: string }) {
     }
     setPreviewing(true);
     try {
-      const res = await posService.preview(lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity })), code || undefined);
+      const res = await posService.preview(
+        lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity })),
+        code || undefined,
+        customerId,
+      );
       if (mine !== seq.current) return;
       setPreview(res);
       setPreviewError('');
@@ -152,9 +156,9 @@ export function PosScreen({ ordersPath }: { ordersPath: string }) {
   }, []);
 
   useEffect(() => {
-    const t = setTimeout(() => void refreshPreview(cart, voucher), 250);
+    const t = setTimeout(() => void refreshPreview(cart, voucher, customer?.customerId), 250);
     return () => clearTimeout(t);
-  }, [cart, voucher, refreshPreview]);
+  }, [cart, voucher, customer?.customerId, refreshPreview]);
 
   // Tự động hủy phiên voucher nếu để treo qua ngày hôm sau hoặc khi quay lại tab mà voucher đã hết hạn
   useEffect(() => {
@@ -167,7 +171,7 @@ export function PosScreen({ ordersPath }: { ordersPath: string }) {
         setCheckingOut(false);
         setNotice('Mã voucher từ phiên ngày hôm trước đã hết hiệu lực và được tự động gỡ bỏ.');
       } else if (cart.length > 0) {
-        void refreshPreview(cart, voucher);
+        void refreshPreview(cart, voucher, customer?.customerId);
       }
     }
 
@@ -182,7 +186,7 @@ export function PosScreen({ ordersPath }: { ordersPath: string }) {
       document.removeEventListener('visibilitychange', onVisibility);
       clearInterval(timer);
     };
-  }, [cart, voucher, refreshPreview]);
+  }, [cart, voucher, customer?.customerId, refreshPreview]);
 
   /* ---------- thao tác ---------- */
   function search() {
@@ -218,12 +222,18 @@ export function PosScreen({ ordersPath }: { ordersPath: string }) {
   const gross = (preview?.items ?? []).reduce((sum, i) => sum + i.unitPrice * i.quantity, 0);
   const productDiscount = (preview?.items ?? []).reduce((sum, i) => sum + i.lineDiscount, 0);
   const invoiceNote = preview
-    ? preview.invoiceDiscountPercent > 0
-      ? `${preview.invoiceDiscountPercent}% trên tổng tiền hàng sau giảm sản phẩm · ${preview.invoiceDiscountSource === 'VOUCHER' ? 'theo voucher' : 'theo mức hóa đơn'}`
+    ? preview.discountAmount > 0
+      ? preview.invoiceDiscountPercent > 0
+        ? `${preview.invoiceDiscountPercent}% trên tổng tiền hàng sau giảm sản phẩm · ${preview.invoiceDiscountSource === 'VOUCHER' ? 'theo voucher' : 'theo mức hóa đơn'}`
+        : `Giảm tiền cố định · ${preview.invoiceDiscountSource === 'VOUCHER' ? 'theo voucher' : 'theo mức hóa đơn'}`
       : 'Chưa có khoản giảm giá theo hóa đơn'
     : undefined;
   const itemCount = cart.reduce((s, l) => s + l.quantity, 0);
-  const voucherBad = !!preview?.voucher && (preview.voucher.status === 'NOT_FOUND' || preview.voucher.status === 'EXHAUSTED');
+  const voucherBad =
+    !!preview?.voucher &&
+    (preview.voucher.status === 'NOT_FOUND' ||
+      preview.voucher.status === 'EXHAUSTED' ||
+      preview.voucher.status === 'ALREADY_USED');
   const canPay = !!preview && preview.canCheckout && !previewing && !previewError && cart.length > 0;
 
   return (
@@ -351,7 +361,7 @@ export function PosScreen({ ordersPath }: { ordersPath: string }) {
           onClose={() => setCheckingOut(false)}
           onStale={() => {
             void loadProducts();
-            void refreshPreview(cart, voucher);
+            void refreshPreview(cart, voucher, customer?.customerId);
           }}
           onSuccess={(res) => {
             // Xóa giỏ ngay khi backend xác nhận: không còn cách nào gửi lại cùng giỏ hàng lần nữa

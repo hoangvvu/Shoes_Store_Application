@@ -78,8 +78,12 @@ export const promotionController = {
 
   async createVoucher(req: Request, res: Response) {
     const promoId = Number(req.params.id);
-    await promotionService.createVoucher(promoId, req.body);
-    res.status(201).json({ success: true, message: 'Tạo voucher thành công' });
+    const result = await promotionService.createVoucher(promoId, req.body);
+    res.status(201).json({
+      success: true,
+      data: result,
+      message: `Đã tự sinh mã voucher ${result.voucherCode} thành công`,
+    });
   },
 
   async generateBatchVouchers(req: Request, res: Response) {
@@ -111,7 +115,7 @@ export const promotionController = {
 
   async validateVoucher(req: Request, res: Response) {
     const { voucherCode, totalAmount } = req.body;
-    const result = await promotionService.validateVoucher(voucherCode, totalAmount);
+    const result = await promotionService.validateVoucher(voucherCode, totalAmount, req.user?.customerId ?? null);
     res.json({ success: true, data: result });
   },
 };
