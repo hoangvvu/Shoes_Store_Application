@@ -1,23 +1,19 @@
-import React, { useEffect, useState } from 'react';
-import { NavIcon } from '../../components/common/NavIcon';
+import React, { useEffect, useRef, useState } from 'react';
 import { productService } from '../../services/product.service';
 import { promotionService } from '../../services/promotion.service';
 import type { ProductListItem } from '../../types/product';
 import PromotionNotifyModal from './PromotionNotifyModal';
 import type {
-  BatchVoucherParams,
+  DiscountType,
   Promotion,
   PromotionDetailResponse,
   PromotionFormParams,
   PromotionVoucher,
-  PromoType,
+  SyncPromotionProductInput,
+  SyncPromotionTierInput,
 } from '../../types/promotion';
 
-const PROMO_TYPE_CONFIG: Record<PromoType, { label: string; bg: string; text: string }> = {
-  PRODUCT: { label: 'Theo sản phẩm', bg: '#e6fcf5', text: '#0ca678' },
-  INVOICE: { label: 'Bậc hóa đơn', bg: '#fff4e6', text: '#d9480f' },
-  VOUCHER: { label: 'Mã Voucher', bg: '#f3f0ff', text: '#6741d9' },
-};
+type PanelTab = 'INFO' | 'PRODUCT' | 'INVOICE' | 'VOUCHER';
 
 function formatDate(dateStr: string): string {
   if (!dateStr) return '';
@@ -29,9 +25,92 @@ function formatVnd(val: number): string {
   return Number(val || 0).toLocaleString('vi-VN') + ' đ';
 }
 
+function normalizeText(str: string): string {
+  return str
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase();
+}
+
+function renderDiscountBadge(
+  rule: {
+    discountType: DiscountType;
+    discountPercent: number;
+    discountAmount: number | null;
+    maxDiscountAmount: number | null;
+  },
+  theme: 'product' | 'invoice' | 'voucher',
+) {
+  const palette = {
+    product: { pctBg: '#fff0f6', pctFg: '#d6336c', fixBg: '#e6fcf5', fixFg: '#0ca678' },
+    invoice: { pctBg: '#fff4e6', pctFg: '#d9480f', fixBg: '#e6fcf5', fixFg: '#0ca678' },
+    voucher: { pctBg: '#f3f0ff', pctFg: '#6741d9', fixBg: '#e6fcf5', fixFg: '#0ca678' },
+  }[theme];
+
+  if (rule.discountType === 'FIXED') {
+    return (
+      <span
+        style={{
+          display: 'inline-block',
+          background: palette.fixBg,
+          color: palette.fixFg,
+          fontWeight: 800,
+          padding: '3px 9px',
+          borderRadius: '6px',
+          fontSize: '12.5px',
+          whiteSpace: 'nowrap',
+        }}
+      >
+        -{formatVnd(rule.discountAmount ?? 0)}
+      </span>
+    );
+  }
+  return (
+    <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: '2px' }}>
+      <span
+        style={{
+          background: palette.pctBg,
+          color: palette.pctFg,
+          fontWeight: 800,
+          padding: '3px 9px',
+          borderRadius: '6px',
+          fontSize: '12.5px',
+          whiteSpace: 'nowrap',
+        }}
+      >
+        -{rule.discountPercent}%
+      </span>
+      {rule.maxDiscountAmount !== null && rule.maxDiscountAmount !== undefined && (
+        <span style={{ fontSize: '11px', color: '#6b7488', fontWeight: 600, whiteSpace: 'nowrap' }}>
+          Tối đa {formatVnd(rule.maxDiscountAmount)}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function computePreviewSalePrice(
+  price: number,
+  discountType: DiscountType,
+  percent: number,
+  fixedAmount: number,
+  maxDiscount: number | '',
+): number {
+  if (price <= 0) return 0;
+  if (discountType === 'FIXED') {
+    return Math.max(0, price - Math.min(price, Math.round(fixedAmount || 0)));
+  }
+  const raw = Math.round((price * (percent || 0)) / 100);
+  const capped = maxDiscount !== '' && Number(maxDiscount) > 0 ? Math.min(raw, Math.round(Number(maxDiscount))) : raw;
+  return Math.max(0, price - Math.min(price, capped));
+}
+
 export default function AdminPromotionsPage() {
   const [promotions, setPromotions] = useState<Promotion[]>([]);
   const [loading, setLoading] = useState(false);
+
   // Bộ lọc đang chọn (Draft)
   const [filterType, setFilterType] = useState<string>('');
   const [filterStatus, setFilterStatus] = useState<string>('ALL');
@@ -55,6 +134,66 @@ export default function AdminPromotionsPage() {
     minDiscount: '',
     maxDiscount: '',
     sortBy: 'newest',
+  });
+
+  // Modal Tạo chương trình mới
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [createForm, setCreateForm] = useState<PromotionFormParams>({
+    promotionName: '',
+    promoType: 'ALL',
+    startDate: new Date().toISOString().slice(0, 10),
+    endDate: new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10),
+    isActive: true,
+  });
+
+  // ================= SIDE-BY-SIDE MAIN–SUBFORM STATE =================
+  const [selectedPromoId, setSelectedPromoId] = useState<number | null>(null);
+  const [detailData, setDetailData] = useState<PromotionDetailResponse | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [activeTab, setActiveTab] = useState<PanelTab>('INFO');
+
+  // Main form editable state (Tab Thông tin)
+  const [mainForm, setMainForm] = useState({
+    promotionName: '',
+    startDate: '',
+    endDate: '',
+    isActive: true,
+  });
+  const [savingMain, setSavingMain] = useState(false);
+
+  // Subform 1 (PRODUCT): hỗ trợ tìm kiếm theo tên/mã SP + giảm % (có tối đa) và giảm tiền cố định
+  const [allProducts, setAllProducts] = useState<ProductListItem[]>([]);
+  const [selectedProductId, setSelectedProductId] = useState<number | ''>('');
+  const [productSearchQuery, setProductSearchQuery] = useState('');
+  const [productDropdownOpen, setProductDropdownOpen] = useState(false);
+  const [productSearchLoading, setProductSearchLoading] = useState(false);
+  const productPickerRef = useRef<HTMLDivElement | null>(null);
+  const [productDiscountType, setProductDiscountType] = useState<DiscountType>('PERCENT');
+  const [productDiscountPct, setProductDiscountPct] = useState<number>(10);
+  const [productMaxDiscount, setProductMaxDiscount] = useState<number | ''>('');
+  const [productFixedAmount, setProductFixedAmount] = useState<number>(50000);
+
+  // Subform 2 (INVOICE): hỗ trợ giảm % (có tối đa) và giảm tiền cố định
+  const [tierMinAmount, setTierMinAmount] = useState<number>(500000);
+  const [tierDiscountType, setTierDiscountType] = useState<DiscountType>('PERCENT');
+  const [tierDiscountPct, setTierDiscountPct] = useState<number>(10);
+  const [tierMaxDiscount, setTierMaxDiscount] = useState<number | ''>(100000);
+  const [tierFixedAmount, setTierFixedAmount] = useState<number>(50000);
+
+  // Subform 3 (VOUCHER): Hệ thống tự sinh mã ngẫu nhiên hoàn toàn (không nhập tay); nhiều TK dùng chung 1 mã, mỗi TK 1 lần
+  const [singleDiscountType, setSingleDiscountType] = useState<DiscountType>('PERCENT');
+  const [singleVoucherPct, setSingleVoucherPct] = useState<number>(10);
+  const [singleMaxDiscount, setSingleMaxDiscount] = useState<number | ''>(100000);
+  const [singleFixedAmount, setSingleFixedAmount] = useState<number>(50000);
+  const [singleVoucherLimit, setSingleVoucherLimit] = useState<number | ''>(100);
+  const [lastCreatedVoucherCode, setLastCreatedVoucherCode] = useState<string>('');
+
+  // Thống kê tổng quan hệ thống
+  const [overviewStats, setOverviewStats] = useState({
+    total: 0,
+    running: 0,
+    productsAssigned: 0,
+    vouchersCount: 0,
   });
 
   const handleSearch = () => {
@@ -188,8 +327,6 @@ export default function AdminPromotionsPage() {
       });
 
       let list = [...(res.items || [])];
-
-      // Đảm bảo lọc & sắp xếp hoạt động chính xác cả ở phía Client
       if (appliedFilters.isActive !== '') {
         const wantActive = appliedFilters.isActive === 'true';
         list = list.filter((p) => Boolean(p.isActive) === wantActive);
@@ -200,7 +337,6 @@ export default function AdminPromotionsPage() {
       if (appliedFilters.toDate) {
         list = list.filter((p) => p.startDate <= appliedFilters.toDate);
       }
-
       if (appliedFilters.sortBy === 'oldest') {
         list.sort((a, b) => a.promotionId - b.promotionId);
       } else if (appliedFilters.sortBy === 'end_asc') {
@@ -215,23 +351,16 @@ export default function AdminPromotionsPage() {
 
       setPromotions(list);
     } catch (err: any) {
-      alert(err.response?.data?.message || 'Lỗi khi tải danh sách khuyến mãi');
+      const detail = err.response?.data?.details ? `\n(${err.response.data.details})` : '';
+      alert((err.response?.data?.message || err.message || 'Lỗi khi tải danh sách khuyến mãi') + detail);
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchPromotions();
+    void fetchPromotions();
   }, [appliedFilters]);
-
-  // Thống kê tổng quan hệ thống (độc lập, không bị thay đổi khi tìm kiếm/lọc)
-  const [overviewStats, setOverviewStats] = useState({
-    total: 0,
-    running: 0,
-    productCount: 0,
-    voucherCount: 0,
-  });
 
   const fetchOverviewStats = async () => {
     try {
@@ -239,28 +368,45 @@ export default function AdminPromotionsPage() {
       const items = res.items || [];
       const total = items.length;
       const running = items.filter((p) => p.status === 'RUNNING' && p.isActive).length;
-      const productCount = items.filter((p) => p.promoType === 'PRODUCT').length;
-      const voucherCount = items.filter((p) => p.promoType === 'VOUCHER').length;
-      setOverviewStats({ total, running, productCount, voucherCount });
+      const productsAssigned = items.reduce((s, p) => s + Number(p.productsCount ?? 0), 0);
+      const vouchersCount = items.reduce((s, p) => s + Number(p.vouchersCount ?? 0), 0);
+      setOverviewStats({ total, running, productsAssigned, vouchersCount });
     } catch (err) {
       console.error('Lỗi khi tải thống kê tổng quan:', err);
     }
   };
 
   useEffect(() => {
-    fetchOverviewStats();
+    void fetchOverviewStats();
   }, []);
 
-  // Tải chi tiết chương trình
-  const loadDetail = async (id: number) => {
-    setDetailLoading(true);
+  // Mở panel chi tiết bên phải (Main–Subform kiểu Hóa đơn) mà không rời khỏi danh sách
+  const openSidePanel = async (id: number, preferredTab?: PanelTab) => {
+    const wasOpen = selectedPromoId !== null;
     setSelectedPromoId(id);
+    setDetailLoading(true);
+    setLastCreatedVoucherCode('');
+    setSelectedProductId('');
+    setProductSearchQuery('');
+    setProductDropdownOpen(false);
     try {
-      const data = await promotionService.get(id);
+      const [data, pRes] = await Promise.all([
+        promotionService.get(id),
+        allProducts.length ? Promise.resolve({ items: allProducts }) : productService.list({ page: 1, size: 100 }),
+      ]);
       setDetailData(data);
-      if (data.promotion.promoType === 'PRODUCT') {
-        const pRes = await productService.list({ page: 1, size: 100 });
-        setAllProducts(pRes.items);
+      setMainForm({
+        promotionName: data.promotion.promotionName,
+        startDate: data.promotion.startDate,
+        endDate: data.promotion.endDate,
+        isActive: data.promotion.isActive,
+      });
+      if (!allProducts.length) setAllProducts(pRes.items);
+
+      if (preferredTab) {
+        setActiveTab(preferredTab);
+      } else if (!wasOpen) {
+        setActiveTab('INFO');
       }
     } catch (err: any) {
       alert(err.response?.data?.message || 'Lỗi khi tải chi tiết khuyến mãi');
@@ -269,57 +415,109 @@ export default function AdminPromotionsPage() {
     }
   };
 
-  // Lưu tạo/sửa chương trình
-  const handleSavePromo = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const closeSidePanel = () => {
+    setSelectedPromoId(null);
+    setDetailData(null);
+    setLastCreatedVoucherCode('');
+    setSelectedProductId('');
+    setProductSearchQuery('');
+    setProductDropdownOpen(false);
+  };
+
+  const reloadDetail = async (id: number) => {
     try {
-      if (editingPromo) {
-        await promotionService.update(editingPromo.promotionId, {
-          promotionName: formData.promotionName,
-          startDate: formData.startDate,
-          endDate: formData.endDate,
-          isActive: formData.isActive,
-        });
-      } else {
-        await promotionService.create(formData);
-      }
-      setIsModalOpen(false);
-      setEditingPromo(null);
-      fetchPromotions();
-      fetchOverviewStats();
+      const data = await promotionService.get(id);
+      setDetailData(data);
+      setMainForm({
+        promotionName: data.promotion.promotionName,
+        startDate: data.promotion.startDate,
+        endDate: data.promotion.endDate,
+        isActive: data.promotion.isActive,
+      });
+      void fetchPromotions();
+      void fetchOverviewStats();
     } catch (err: any) {
-      alert(err.response?.data?.message || 'Lưu chương trình thất bại');
+      alert(err.response?.data?.message || 'Lỗi khi làm mới chi tiết khuyến mãi');
     }
   };
 
-  // Bật/tắt trạng thái
+  // Tạo chương trình mới -> tự mở panel bên phải ngay
+  const handleCreatePromo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (createForm.endDate < createForm.startDate) {
+      alert('Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu');
+      return;
+    }
+    try {
+      const created = await promotionService.create({
+        promotionName: createForm.promotionName,
+        promoType: 'ALL',
+        startDate: createForm.startDate,
+        endDate: createForm.endDate,
+        isActive: createForm.isActive,
+      });
+      setIsCreateModalOpen(false);
+      await fetchPromotions();
+      await fetchOverviewStats();
+      await openSidePanel(created.promotionId, 'PRODUCT');
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Tạo chương trình thất bại');
+    }
+  };
+
+  // Lưu thông tin trên Main Form (Tab Thông tin)
+  const handleSaveMainForm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!detailData) return;
+    if (mainForm.endDate < mainForm.startDate) {
+      alert('Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu');
+      return;
+    }
+    setSavingMain(true);
+    try {
+      await promotionService.update(detailData.promotion.promotionId, {
+        promotionName: mainForm.promotionName,
+        startDate: mainForm.startDate,
+        endDate: mainForm.endDate,
+        isActive: mainForm.isActive,
+      });
+      await reloadDetail(detailData.promotion.promotionId);
+      alert('Đã cập nhật thông tin chương trình khuyến mãi!');
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Cập nhật chương trình thất bại');
+    } finally {
+      setSavingMain(false);
+    }
+  };
+
   const handleToggleActive = async (promo: Promotion) => {
     try {
       await promotionService.toggleActive(promo.promotionId, !promo.isActive);
-      fetchPromotions();
-      fetchOverviewStats();
+      void fetchPromotions();
+      void fetchOverviewStats();
+      if (selectedPromoId === promo.promotionId) {
+        void reloadDetail(promo.promotionId);
+      }
     } catch (err: any) {
       alert(err.response?.data?.message || 'Không thể đổi trạng thái');
     }
   };
 
-  // Xóa chương trình
   const handleDeletePromo = async (id: number) => {
     if (!window.confirm('Bạn có chắc chắn muốn xóa chương trình khuyến mãi này?')) return;
     try {
       await promotionService.remove(id);
-      fetchPromotions();
-      fetchOverviewStats();
+      void fetchPromotions();
+      void fetchOverviewStats();
       if (selectedPromoId === id) {
-        setSelectedPromoId(null);
-        setDetailData(null);
+        closeSidePanel();
       }
     } catch (err: any) {
       alert(err.response?.data?.message || 'Xóa thất bại');
     }
   };
 
-  // Thêm SP vào khuyến mãi
+  // Subform 1: Sản phẩm (hỗ trợ giảm % kèm tối đa + giảm theo tiền)
   const handleAddProduct = async () => {
     if (!detailData || !selectedProductId) return;
     const currentList = detailData.products || [];
@@ -327,34 +525,63 @@ export default function AdminPromotionsPage() {
       alert('Sản phẩm này đã có trong chương trình!');
       return;
     }
-    const updated = [
-      ...currentList.map((p) => ({ productId: p.productId, discountPercent: p.discountPercent })),
-      { productId: Number(selectedProductId), discountPercent: Number(productDiscount) },
+    if (productDiscountType === 'PERCENT' && (productDiscountPct <= 0 || productDiscountPct > 100)) {
+      alert('Phần trăm giảm phải từ 1% đến 100%');
+      return;
+    }
+    if (productDiscountType === 'FIXED' && productFixedAmount <= 0) {
+      alert('Số tiền giảm phải lớn hơn 0');
+      return;
+    }
+
+    const updated: SyncPromotionProductInput[] = [
+      ...currentList.map((p) => ({
+        productId: p.productId,
+        discountType: p.discountType,
+        discountPercent: p.discountPercent,
+        discountAmount: p.discountAmount,
+        maxDiscountAmount: p.maxDiscountAmount,
+      })),
+      {
+        productId: Number(selectedProductId),
+        discountType: productDiscountType,
+        discountPercent: productDiscountType === 'PERCENT' ? Number(productDiscountPct) : 0,
+        discountAmount: productDiscountType === 'FIXED' ? Number(productFixedAmount) : null,
+        maxDiscountAmount:
+          productDiscountType === 'PERCENT' && productMaxDiscount !== '' ? Number(productMaxDiscount) : null,
+      },
     ];
     try {
       await promotionService.syncProducts(detailData.promotion.promotionId, updated);
-      loadDetail(detailData.promotion.promotionId);
       setSelectedProductId('');
+      setProductSearchQuery('');
+      setProductDropdownOpen(false);
+      await reloadDetail(detailData.promotion.promotionId);
     } catch (err: any) {
       alert(err.response?.data?.message || 'Thêm sản phẩm thất bại');
     }
   };
 
-  // Xóa SP khỏi khuyến mãi
   const handleRemoveProduct = async (productId: number) => {
     if (!detailData) return;
-    const updated = (detailData.products || [])
+    const updated: SyncPromotionProductInput[] = (detailData.products || [])
       .filter((p) => p.productId !== productId)
-      .map((p) => ({ productId: p.productId, discountPercent: p.discountPercent }));
+      .map((p) => ({
+        productId: p.productId,
+        discountType: p.discountType,
+        discountPercent: p.discountPercent,
+        discountAmount: p.discountAmount,
+        maxDiscountAmount: p.maxDiscountAmount,
+      }));
     try {
       await promotionService.syncProducts(detailData.promotion.promotionId, updated);
-      loadDetail(detailData.promotion.promotionId);
+      await reloadDetail(detailData.promotion.promotionId);
     } catch (err: any) {
       alert(err.response?.data?.message || 'Xóa sản phẩm thất bại');
     }
   };
 
-  // Thêm bậc hóa đơn
+  // Subform 2: Bậc hóa đơn (hỗ trợ giảm % kèm tối đa + giảm theo tiền)
   const handleAddTier = async () => {
     if (!detailData) return;
     const current = detailData.tiers || [];
@@ -362,89 +589,168 @@ export default function AdminPromotionsPage() {
       alert('Đã tồn tại bậc với mức tiền này!');
       return;
     }
-    const updated = [
-      ...current.map((t) => ({ minInvoiceAmount: t.minInvoiceAmount, discountPercent: t.discountPercent })),
-      { minInvoiceAmount: Number(tierMinAmount), discountPercent: Number(tierDiscount) },
+    if (tierDiscountType === 'PERCENT' && (tierDiscountPct <= 0 || tierDiscountPct > 100)) {
+      alert('Phần trăm giảm phải từ 1% đến 100%');
+      return;
+    }
+    if (tierDiscountType === 'FIXED' && tierFixedAmount <= 0) {
+      alert('Số tiền giảm phải lớn hơn 0');
+      return;
+    }
+
+    const updated: SyncPromotionTierInput[] = [
+      ...current.map((t) => ({
+        minInvoiceAmount: t.minInvoiceAmount,
+        discountType: t.discountType,
+        discountPercent: t.discountPercent,
+        discountAmount: t.discountAmount,
+        maxDiscountAmount: t.maxDiscountAmount,
+      })),
+      {
+        minInvoiceAmount: Number(tierMinAmount),
+        discountType: tierDiscountType,
+        discountPercent: tierDiscountType === 'PERCENT' ? Number(tierDiscountPct) : 0,
+        discountAmount: tierDiscountType === 'FIXED' ? Number(tierFixedAmount) : null,
+        maxDiscountAmount:
+          tierDiscountType === 'PERCENT' && tierMaxDiscount !== '' ? Number(tierMaxDiscount) : null,
+      },
     ].sort((a, b) => a.minInvoiceAmount - b.minInvoiceAmount);
 
     try {
       await promotionService.syncTiers(detailData.promotion.promotionId, updated);
-      loadDetail(detailData.promotion.promotionId);
+      await reloadDetail(detailData.promotion.promotionId);
     } catch (err: any) {
       alert(err.response?.data?.message || 'Thêm bậc thất bại');
     }
   };
 
-  // Xóa bậc hóa đơn
   const handleRemoveTier = async (minAmount: number) => {
     if (!detailData) return;
-    const updated = (detailData.tiers || [])
+    const updated: SyncPromotionTierInput[] = (detailData.tiers || [])
       .filter((t) => t.minInvoiceAmount !== minAmount)
-      .map((t) => ({ minInvoiceAmount: t.minInvoiceAmount, discountPercent: t.discountPercent }));
+      .map((t) => ({
+        minInvoiceAmount: t.minInvoiceAmount,
+        discountType: t.discountType,
+        discountPercent: t.discountPercent,
+        discountAmount: t.discountAmount,
+        maxDiscountAmount: t.maxDiscountAmount,
+      }));
     try {
       await promotionService.syncTiers(detailData.promotion.promotionId, updated);
-      loadDetail(detailData.promotion.promotionId);
+      await reloadDetail(detailData.promotion.promotionId);
     } catch (err: any) {
       alert(err.response?.data?.message || 'Xóa bậc thất bại');
     }
   };
 
-  // Tạo voucher đơn lẻ
+  // Subform 3: Hệ thống tự sinh mã voucher ngẫu nhiên hoàn toàn (không nhập mã/tiền tố)
   const handleCreateSingleVoucher = async () => {
-    if (!detailData || !singleVoucherCode.trim()) return;
+    if (!detailData) return;
+    if (singleDiscountType === 'PERCENT' && (singleVoucherPct <= 0 || singleVoucherPct > 100)) {
+      alert('Phần trăm giảm phải từ 1% đến 100%');
+      return;
+    }
+    if (singleDiscountType === 'FIXED' && singleFixedAmount <= 0) {
+      alert('Số tiền giảm phải lớn hơn 0');
+      return;
+    }
     try {
-      await promotionService.createVoucher(detailData.promotion.promotionId, {
-        voucherCode: singleVoucherCode.trim(),
-        discountPercent: Number(singleVoucherPct),
+      const res = await promotionService.createVoucher(detailData.promotion.promotionId, {
+        codeLength: 10,
+        discountType: singleDiscountType,
+        discountPercent: singleDiscountType === 'PERCENT' ? Number(singleVoucherPct) : 0,
+        discountAmount: singleDiscountType === 'FIXED' ? Number(singleFixedAmount) : null,
+        maxDiscountAmount:
+          singleDiscountType === 'PERCENT' && singleMaxDiscount !== '' ? Number(singleMaxDiscount) : null,
         usageLimit: singleVoucherLimit !== '' ? Number(singleVoucherLimit) : null,
       });
-      setSingleVoucherCode('');
-      loadDetail(detailData.promotion.promotionId);
+      setLastCreatedVoucherCode(res.voucherCode);
+      await reloadDetail(detailData.promotion.promotionId);
     } catch (err: any) {
       alert(err.response?.data?.message || 'Tạo voucher thất bại');
     }
   };
 
-  // Sinh voucher hàng loạt
-  const handleGenerateBatch = async () => {
-    if (!detailData) return;
+  const handleRemoveVoucher = async (v: PromotionVoucher) => {
     try {
-      const res = await promotionService.generateBatchVouchers(detailData.promotion.promotionId, batchParams);
-      setGeneratedBatchCodes(res.codes);
-      loadDetail(detailData.promotion.promotionId);
+      await promotionService.toggleVoucherStatus(v.voucherCode, true);
+      if (selectedPromoId) await reloadDetail(selectedPromoId);
     } catch (err: any) {
-      alert(err.response?.data?.message || 'Sinh voucher thất bại');
+      alert(err.response?.data?.message || 'Xóa voucher thất bại');
     }
   };
 
-  // Bật/tắt voucher
-  const handleToggleVoucher = async (v: PromotionVoucher) => {
-    try {
-      await promotionService.toggleVoucherStatus(v.voucherCode, !v.isDeleted);
-      if (selectedPromoId) loadDetail(selectedPromoId);
-    } catch (err: any) {
-      alert(err.response?.data?.message || 'Không thể đổi trạng thái voucher');
-    }
-  };
+  // Đóng dropdown chọn sản phẩm khi bấm ra ngoài
+  useEffect(() => {
+    const onMouseDown = (e: MouseEvent) => {
+      if (productPickerRef.current && !productPickerRef.current.contains(e.target as Node)) {
+        setProductDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    return () => document.removeEventListener('mousedown', onMouseDown);
+  }, []);
+
+  // Tìm kiếm thêm sản phẩm từ server khi gõ tên (phòng trường hợp kho có hơn 100 sản phẩm)
+  useEffect(() => {
+    const trimmed = productSearchQuery.trim();
+    if (!productDropdownOpen || !trimmed || selectedProductId !== '') return;
+    if (/^#?\d+$/.test(trimmed)) return;
+
+    const timer = setTimeout(async () => {
+      setProductSearchLoading(true);
+      try {
+        const res = await productService.list({ q: trimmed, page: 1, size: 30 });
+        if (res.items.length > 0) {
+          setAllProducts((prev) => {
+            const byId = new Map(prev.map((item) => [item.productId, item]));
+            for (const item of res.items) byId.set(item.productId, item);
+            return Array.from(byId.values());
+          });
+        }
+      } catch {
+        // Giữ kết quả lọc local nếu API lỗi
+      } finally {
+        setProductSearchLoading(false);
+      }
+    }, 250);
+
+    return () => clearTimeout(timer);
+  }, [productSearchQuery, productDropdownOpen, selectedProductId]);
+
+  const selectedProductObj = selectedProductId
+    ? allProducts.find((p) => p.productId === Number(selectedProductId)) ?? null
+    : null;
+
+  const existingProductIds = new Set((detailData?.products || []).map((p) => p.productId));
+
+  const filteredProducts = (() => {
+    const rawQ = selectedProductId !== '' ? '' : productSearchQuery.trim();
+    if (!rawQ) return allProducts.slice(0, 60);
+    const idQuery = rawQ.replace(/^#/, '');
+    const normQ = normalizeText(rawQ);
+    return allProducts
+      .filter((prod) => {
+        const matchId = /^\d+$/.test(idQuery) && String(prod.productId).includes(idQuery);
+        const matchName = normalizeText(prod.productName).includes(normQ);
+        const matchFull = normalizeText(`#${prod.productId} ${prod.productName}`).includes(normQ);
+        return matchId || matchName || matchFull;
+      })
+      .slice(0, 60);
+  })();
+
+  const isSplitOpen = selectedPromoId !== null;
 
   return (
-    <div style={{ maxWidth: '1440px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '22px' }}>
+    <div style={{ maxWidth: '1600px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '18px' }}>
       {/* 1. HEADER CHÍNH */}
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '16px',
-        }}
-      >
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
         <div>
-          <h1 style={{ fontSize: '24px', fontWeight: 800, color: '#1d2433' }}>
-            Quản lý Khuyến mãi & Voucher
+          <h1 style={{ fontSize: '24px', fontWeight: 800, color: '#1d2433', margin: 0 }}>
+            Quản lý Khuyến mãi &amp; Voucher
           </h1>
           <p style={{ margin: '4px 0 0', color: '#6b7488', fontSize: '14px' }}>
-            Cấu hình chính sách giảm giá: theo sản phẩm, bậc hóa đơn và phát hành mã voucher
+            Bấm vào một chương trình bên trái để mở bảng chi tiết (Main–Subform) ngay bên phải
           </p>
         </div>
 
@@ -457,16 +763,16 @@ export default function AdminPromotionsPage() {
           Gửi thông báo
         </button>
         <button
+          type="button"
           onClick={() => {
-            setEditingPromo(null);
-            setFormData({
+            setCreateForm({
               promotionName: '',
-              promoType: 'PRODUCT',
+              promoType: 'ALL',
               startDate: new Date().toISOString().slice(0, 10),
               endDate: new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10),
               isActive: true,
             });
-            setIsModalOpen(true);
+            setIsCreateModalOpen(true);
           }}
           className="btn btn--primary"
           style={{
@@ -476,37 +782,28 @@ export default function AdminPromotionsPage() {
             boxShadow: '0 4px 14px rgba(59, 91, 219, 0.25)',
           }}
         >
-          Tạo chương trình mới
+          + Tạo chương trình mới
         </button>
         </div>
       </div>
 
       {/* 2. STATS KPI CARDS */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-          gap: '16px',
-        }}
-      >
-        <div style={{ background: '#fff', padding: '16px 20px', borderRadius: '12px', border: '1px solid #e3e8f2', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-          <div style={{ fontSize: '13px', color: '#8a93a7', fontWeight: 600 }}>TỔNG CHƯƠNG TRÌNH</div>
-          <div style={{ fontSize: '24px', fontWeight: 800, color: '#1d2433' }}>{overviewStats.total}</div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px' }}>
+        <div style={{ background: '#fff', padding: '14px 18px', borderRadius: '12px', border: '1px solid #e3e8f2' }}>
+          <div style={{ fontSize: '12.5px', color: '#8a93a7', fontWeight: 600 }}>TỔNG CHƯƠNG TRÌNH</div>
+          <div style={{ fontSize: '22px', fontWeight: 800, color: '#1d2433', marginTop: '4px' }}>{overviewStats.total}</div>
         </div>
-
-        <div style={{ background: '#fff', padding: '16px 20px', borderRadius: '12px', border: '1px solid #e3e8f2', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-          <div style={{ fontSize: '13px', color: '#2b8a3e', fontWeight: 600 }}>ĐANG DIỄN RA</div>
-          <div style={{ fontSize: '24px', fontWeight: 800, color: '#2b8a3e' }}>{overviewStats.running}</div>
+        <div style={{ background: '#fff', padding: '14px 18px', borderRadius: '12px', border: '1px solid #e3e8f2' }}>
+          <div style={{ fontSize: '12.5px', color: '#2b8a3e', fontWeight: 600 }}>ĐANG DIỄN RA</div>
+          <div style={{ fontSize: '22px', fontWeight: 800, color: '#2b8a3e', marginTop: '4px' }}>{overviewStats.running}</div>
         </div>
-
-        <div style={{ background: '#fff', padding: '16px 20px', borderRadius: '12px', border: '1px solid #e3e8f2', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-          <div style={{ fontSize: '13px', color: '#0ca678', fontWeight: 600 }}>KM THEO SẢN PHẨM</div>
-          <div style={{ fontSize: '24px', fontWeight: 800, color: '#0ca678' }}>{overviewStats.productCount}</div>
+        <div style={{ background: '#fff', padding: '14px 18px', borderRadius: '12px', border: '1px solid #e3e8f2' }}>
+          <div style={{ fontSize: '12.5px', color: '#0ca678', fontWeight: 600 }}>SẢN PHẨM ĐANG ÁP DỤNG</div>
+          <div style={{ fontSize: '22px', fontWeight: 800, color: '#0ca678', marginTop: '4px' }}>{overviewStats.productsAssigned}</div>
         </div>
-
-        <div style={{ background: '#fff', padding: '16px 20px', borderRadius: '12px', border: '1px solid #e3e8f2', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-          <div style={{ fontSize: '13px', color: '#6741d9', fontWeight: 600 }}>CHƯƠNG TRÌNH VOUCHER</div>
-          <div style={{ fontSize: '24px', fontWeight: 800, color: '#6741d9' }}>{overviewStats.voucherCount}</div>
+        <div style={{ background: '#fff', padding: '14px 18px', borderRadius: '12px', border: '1px solid #e3e8f2' }}>
+          <div style={{ fontSize: '12.5px', color: '#6741d9', fontWeight: 600 }}>MÃ VOUCHER PHÁT HÀNH</div>
+          <div style={{ fontSize: '22px', fontWeight: 800, color: '#6741d9', marginTop: '4px' }}>{overviewStats.vouchersCount}</div>
         </div>
       </div>
 
@@ -516,25 +813,15 @@ export default function AdminPromotionsPage() {
           background: '#fff',
           borderRadius: '12px',
           border: '1px solid #e3e8f2',
-          padding: '16px',
+          padding: '14px 16px',
           display: 'flex',
           flexDirection: 'column',
-          gap: '14px',
+          gap: '12px',
         }}
       >
-        {/* Hàng 1: Tìm kiếm chính & Bộ lọc nhanh */}
-        <div
-          style={{
-            display: 'flex',
-            gap: '12px',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-          }}
-        >
-          <div style={{ display: 'flex', gap: '12px', flex: 1, minWidth: '320px', flexWrap: 'wrap', alignItems: 'center' }}>
-            {/* Ô tìm kiếm đa năng */}
-            <div style={{ flex: 1, minWidth: '250px', position: 'relative' }}>
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
+          <div style={{ display: 'flex', gap: '10px', flex: 1, minWidth: '300px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <div style={{ flex: 1, minWidth: '220px', position: 'relative' }}>
               <input
                 type="text"
                 placeholder="Tìm kiếm"
@@ -564,16 +851,13 @@ export default function AdminPromotionsPage() {
                     color: '#8a93a7',
                     cursor: 'pointer',
                     fontSize: '14px',
-                    padding: '2px 4px',
                   }}
-                  title="Xóa từ khóa"
                 >
                   ✕
                 </button>
               )}
             </div>
 
-            {/* Dropdown hình thức khuyến mãi */}
             <select
               value={filterType}
               onChange={(e) => setFilterType(e.target.value)}
@@ -583,18 +867,16 @@ export default function AdminPromotionsPage() {
                 borderRadius: '8px',
                 fontSize: '14px',
                 background: '#fff',
-                outline: 'none',
                 cursor: 'pointer',
               }}
             >
-              <option value="">Tất cả hình thức</option>
-              <option value="PRODUCT">Giảm theo sản phẩm</option>
-              <option value="INVOICE">Bậc hóa đơn</option>
-              <option value="VOUCHER">Mã Voucher</option>
+              <option value="">Tất cả nội dung ưu đãi</option>
+              <option value="PRODUCT">Có giảm theo sản phẩm</option>
+              <option value="INVOICE">Có giảm bậc hóa đơn</option>
+              <option value="VOUCHER">Có mã Voucher</option>
             </select>
 
-            {/* Tab pills trạng thái */}
-            <div style={{ display: 'flex', gap: '6px', background: '#f1f3f9', padding: '4px', borderRadius: '8px' }}>
+            <div style={{ display: 'flex', gap: '4px', background: '#f1f3f9', padding: '4px', borderRadius: '8px' }}>
               {[
                 { id: 'ALL', label: 'Tất cả' },
                 { id: 'RUNNING', label: 'Đang chạy' },
@@ -607,7 +889,7 @@ export default function AdminPromotionsPage() {
                   onClick={() => setFilterStatus(st.id)}
                   style={{
                     border: 0,
-                    padding: '6px 12px',
+                    padding: '6px 11px',
                     borderRadius: '6px',
                     fontSize: '13px',
                     fontWeight: 600,
@@ -615,7 +897,6 @@ export default function AdminPromotionsPage() {
                     background: filterStatus === st.id ? '#fff' : 'transparent',
                     color: filterStatus === st.id ? '#1d2433' : '#6b7488',
                     boxShadow: filterStatus === st.id ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
-                    transition: 'all 0.15s ease',
                   }}
                 >
                   {st.label}
@@ -624,7 +905,6 @@ export default function AdminPromotionsPage() {
             </div>
           </div>
 
-          {/* Nút ngoài cùng bên phải: Bộ lọc nâng cao, Đặt lại & Tìm kiếm */}
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
             <button
               type="button"
@@ -641,22 +921,11 @@ export default function AdminPromotionsPage() {
                 background: showAdvancedFilters || advancedFilterCount > 0 ? '#eef2ff' : '#fff',
                 color: showAdvancedFilters || advancedFilterCount > 0 ? '#3b5bdb' : '#475066',
                 cursor: 'pointer',
-                whiteSpace: 'nowrap',
-                transition: 'all 0.15s ease',
               }}
             >
               <span>Bộ lọc nâng cao</span>
               {advancedFilterCount > 0 && (
-                <span
-                  style={{
-                    background: '#3b5bdb',
-                    color: '#fff',
-                    borderRadius: '999px',
-                    padding: '1px 7px',
-                    fontSize: '11.5px',
-                    fontWeight: 700,
-                  }}
-                >
+                <span style={{ background: '#3b5bdb', color: '#fff', borderRadius: '999px', padding: '1px 7px', fontSize: '11.5px', fontWeight: 700 }}>
                   {advancedFilterCount}
                 </span>
               )}
@@ -668,15 +937,7 @@ export default function AdminPromotionsPage() {
                 type="button"
                 onClick={handleResetFilters}
                 className="btn btn--outline"
-                style={{
-                  padding: '9px 14px',
-                  borderRadius: '8px',
-                  fontSize: '14px',
-                  color: '#6b7488',
-                  borderColor: '#d9deea',
-                  cursor: 'pointer',
-                  whiteSpace: 'nowrap',
-                }}
+                style={{ padding: '9px 14px', borderRadius: '8px', fontSize: '14px', color: '#6b7488', borderColor: '#d9deea', cursor: 'pointer' }}
               >
                 Đặt lại
               </button>
@@ -686,21 +947,13 @@ export default function AdminPromotionsPage() {
               type="button"
               onClick={handleSearch}
               className="btn btn--primary"
-              style={{
-                padding: '9px 20px',
-                borderRadius: '8px',
-                fontSize: '14px',
-                fontWeight: 600,
-                whiteSpace: 'nowrap',
-                cursor: 'pointer',
-              }}
+              style={{ padding: '9px 20px', borderRadius: '8px', fontSize: '14px', fontWeight: 600, cursor: 'pointer' }}
             >
               Tìm kiếm
             </button>
           </div>
         </div>
 
-        {/* Hàng 2: Khu vực Tìm kiếm nâng cao (Mở rộng) */}
         {showAdvancedFilters && (
           <div
             style={{
@@ -709,12 +962,11 @@ export default function AdminPromotionsPage() {
               border: '1px solid #e3e8f2',
               padding: '14px 16px',
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
               gap: '14px',
               alignItems: 'end',
             }}
           >
-            {/* Lọc trạng thái kích hoạt (Bật / Tắt) */}
             <div>
               <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#475066', marginBottom: '6px' }}>
                 Trạng thái kích hoạt
@@ -722,24 +974,14 @@ export default function AdminPromotionsPage() {
               <select
                 value={filterIsActive}
                 onChange={(e) => setFilterIsActive(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '8px 12px',
-                  border: '1px solid #d9deea',
-                  borderRadius: '8px',
-                  fontSize: '13.5px',
-                  background: '#fff',
-                  outline: 'none',
-                  cursor: 'pointer',
-                }}
+                style={{ width: '100%', padding: '8px 12px', border: '1px solid #d9deea', borderRadius: '8px', fontSize: '13.5px', background: '#fff' }}
               >
-                <option value="">Tất cả (Bật & Tắt)</option>
+                <option value="">Tất cả (Bật &amp; Tắt)</option>
                 <option value="true">Đang bật (Kích hoạt)</option>
                 <option value="false">Đang tắt (Tạm ngưng)</option>
               </select>
             </div>
 
-            {/* Lọc khoảng ngày hiệu lực: Từ ngày */}
             <div>
               <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#475066', marginBottom: '6px' }}>
                 Hiệu lực từ ngày
@@ -748,19 +990,10 @@ export default function AdminPromotionsPage() {
                 type="date"
                 value={filterFromDate}
                 onChange={(e) => setFilterFromDate(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '8px 12px',
-                  border: '1px solid #d9deea',
-                  borderRadius: '8px',
-                  fontSize: '13.5px',
-                  background: '#fff',
-                  outline: 'none',
-                }}
+                style={{ width: '100%', padding: '8px 12px', border: '1px solid #d9deea', borderRadius: '8px', fontSize: '13.5px', background: '#fff' }}
               />
             </div>
 
-            {/* Lọc khoảng ngày hiệu lực: Đến ngày */}
             <div>
               <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#475066', marginBottom: '6px' }}>
                 Hiệu lực đến ngày
@@ -769,19 +1002,10 @@ export default function AdminPromotionsPage() {
                 type="date"
                 value={filterToDate}
                 onChange={(e) => setFilterToDate(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '8px 12px',
-                  border: '1px solid #d9deea',
-                  borderRadius: '8px',
-                  fontSize: '13.5px',
-                  background: '#fff',
-                  outline: 'none',
-                }}
+                style={{ width: '100%', padding: '8px 12px', border: '1px solid #d9deea', borderRadius: '8px', fontSize: '13.5px', background: '#fff' }}
               />
             </div>
 
-            {/* Khoảng mức giảm giá (%) */}
             <div>
               <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#475066', marginBottom: '6px' }}>
                 Mức chiết khấu (%)
@@ -795,15 +1019,7 @@ export default function AdminPromotionsPage() {
                   value={filterMinDiscount}
                   onChange={(e) => setFilterMinDiscount(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
-                  style={{
-                    width: '100%',
-                    padding: '8px 10px',
-                    border: '1px solid #d9deea',
-                    borderRadius: '8px',
-                    fontSize: '13.5px',
-                    background: '#fff',
-                    outline: 'none',
-                  }}
+                  style={{ width: '100%', padding: '8px 10px', border: '1px solid #d9deea', borderRadius: '8px', fontSize: '13.5px', background: '#fff' }}
                 />
                 <span style={{ color: '#8a93a7', fontWeight: 600 }}>–</span>
                 <input
@@ -814,20 +1030,11 @@ export default function AdminPromotionsPage() {
                   value={filterMaxDiscount}
                   onChange={(e) => setFilterMaxDiscount(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
-                  style={{
-                    width: '100%',
-                    padding: '8px 10px',
-                    border: '1px solid #d9deea',
-                    borderRadius: '8px',
-                    fontSize: '13.5px',
-                    background: '#fff',
-                    outline: 'none',
-                  }}
+                  style={{ width: '100%', padding: '8px 10px', border: '1px solid #d9deea', borderRadius: '8px', fontSize: '13.5px', background: '#fff' }}
                 />
               </div>
             </div>
 
-            {/* Sắp xếp */}
             <div>
               <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#475066', marginBottom: '6px' }}>
                 Sắp xếp theo
@@ -835,16 +1042,7 @@ export default function AdminPromotionsPage() {
               <select
                 value={filterSortBy}
                 onChange={(e) => setFilterSortBy(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '8px 12px',
-                  border: '1px solid #d9deea',
-                  borderRadius: '8px',
-                  fontSize: '13.5px',
-                  background: '#fff',
-                  outline: 'none',
-                  cursor: 'pointer',
-                }}
+                style={{ width: '100%', padding: '8px 12px', border: '1px solid #d9deea', borderRadius: '8px', fontSize: '13.5px', background: '#fff' }}
               >
                 <option value="newest">Mới tạo nhất</option>
                 <option value="oldest">Cũ nhất trước</option>
@@ -857,590 +1055,765 @@ export default function AdminPromotionsPage() {
         )}
       </div>
 
-      {/* 4. BẢNG DANH SÁCH CHƯƠNG TRÌNH KHUYẾN MÃI */}
+      {/* 4. MAIN – SUBFORM SPLIT VIEW (GIỐNG MÀN HÓA ĐƠN: DANH SÁCH BÊN TRÁI + BẢNG CHI TIẾT STICKY BÊN PHẢI) */}
       <div
         style={{
-          background: '#fff',
-          borderRadius: '14px',
-          border: '1px solid #e3e8f2',
-          overflow: 'hidden',
-          boxShadow: '0 2px 6px rgba(0,0,0,0.02)',
+          display: 'grid',
+          gridTemplateColumns: isSplitOpen ? 'minmax(0, 1fr) 560px' : 'minmax(0, 1fr)',
+          gap: '20px',
+          alignItems: 'start',
         }}
       >
-        <div style={{ overflowX: 'auto' }}>
-          <table className="table" style={{ margin: 0, width: '100%', borderCollapse: 'collapse' }}>
-            <thead>
-              <tr style={{ background: '#f8f9fc', borderBottom: '1px solid #e3e8f2' }}>
-                <th style={{ width: '60px', padding: '14px 16px' }}>Mã</th>
-                <th style={{ minWidth: '220px', padding: '14px 16px' }}>Tên chương trình</th>
-                <th style={{ minWidth: '150px', padding: '14px 16px' }}>Hình thức</th>
-                <th style={{ minWidth: '200px', padding: '14px 16px', whiteSpace: 'nowrap' }}>Thời gian hiệu lực</th>
-                <th style={{ minWidth: '130px', padding: '14px 16px' }}>Quy mô</th>
-                <th style={{ minWidth: '130px', padding: '14px 16px' }}>Trạng thái</th>
-                <th style={{ width: '90px', padding: '14px 16px', textAlign: 'center' }}>Bật/Tắt</th>
-                <th style={{ minWidth: '160px', padding: '14px 16px', textAlign: 'right' }}>Thao tác</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td colSpan={8} style={{ padding: '40px', textAlign: 'center', color: '#8a93a7' }}>
-                    Đang nạp dữ liệu khuyến mãi...
-                  </td>
+        {/* ========== LEFT: MAIN TABLE (DANH SÁCH CHƯƠNG TRÌNH) ========== */}
+        <div
+          className="card"
+          style={{
+            marginBottom: 0,
+            minWidth: 0,
+            padding: 0,
+            background: '#fff',
+            borderRadius: '14px',
+            border: '1px solid #e3e8f2',
+            overflow: 'hidden',
+            boxShadow: '0 2px 6px rgba(0,0,0,0.02)',
+          }}
+        >
+          <div style={{ overflowX: 'auto' }}>
+            <table className="table" style={{ margin: 0, width: '100%', borderCollapse: 'collapse' }}>
+              <thead>
+                <tr style={{ background: '#f8f9fc', borderBottom: '1px solid #e3e8f2' }}>
+                  <th style={{ width: '58px', padding: '12px 12px' }}>Mã</th>
+                  <th style={{ minWidth: '170px', padding: '12px 12px' }}>Tên chương trình</th>
+                  <th style={{ minWidth: '185px', padding: '12px 12px' }}>Ưu đãi bên trong</th>
+                  {!isSplitOpen && (
+                    <th style={{ minWidth: '185px', padding: '12px 12px', whiteSpace: 'nowrap' }}>Thời gian hiệu lực</th>
+                  )}
+                  <th style={{ minWidth: '110px', padding: '12px 12px' }}>Trạng thái</th>
+                  <th style={{ width: '68px', padding: '12px 10px', textAlign: 'center' }}>Bật</th>
+                  {!isSplitOpen && (
+                    <th style={{ width: '72px', padding: '12px 12px', textAlign: 'right' }}>Xóa</th>
+                  )}
                 </tr>
-              ) : promotions.length === 0 ? (
-                <tr>
-                  <td colSpan={8} style={{ padding: '50px', textAlign: 'center', color: '#8a93a7' }}>
-                    <div style={{ fontWeight: 600, fontSize: '15px' }}>Không tìm thấy chương trình khuyến mãi nào</div>
-                    <div style={{ fontSize: '13px', marginTop: '4px', color: '#adb5bd' }}>Bấm "Tạo chương trình mới" để bắt đầu</div>
-                  </td>
-                </tr>
-              ) : (
-                promotions.map((p) => {
-                  const typeCfg = PROMO_TYPE_CONFIG[p.promoType];
-                  const isSelected = selectedPromoId === p.promotionId;
+              </thead>
+              <tbody>
+                {loading ? (
+                  <tr>
+                    <td colSpan={isSplitOpen ? 5 : 7} style={{ padding: '40px', textAlign: 'center', color: '#8a93a7' }}>
+                      Đang nạp dữ liệu khuyến mãi...
+                    </td>
+                  </tr>
+                ) : promotions.length === 0 ? (
+                  <tr>
+                    <td colSpan={isSplitOpen ? 5 : 7} style={{ padding: '50px', textAlign: 'center', color: '#8a93a7' }}>
+                      <div style={{ fontWeight: 600, fontSize: '15px' }}>Không tìm thấy chương trình khuyến mãi nào</div>
+                      <div style={{ fontSize: '13px', marginTop: '4px', color: '#adb5bd' }}>Bấm &quot;+ Tạo chương trình mới&quot; để bắt đầu</div>
+                    </td>
+                  </tr>
+                ) : (
+                  promotions.map((p) => {
+                    const pCount = Number(p.productsCount ?? 0);
+                    const tCount = Number(p.tiersCount ?? 0);
+                    const vCount = Number(p.vouchersCount ?? 0);
+                    const isSelected = selectedPromoId === p.promotionId;
 
-                  let statusBadge = { bg: '#eef1f7', text: '#5b6479', label: 'Đã kết thúc' };
-                  if (p.status === 'RUNNING') {
-                    statusBadge = { bg: '#e3f7ec', text: '#168a4f', label: 'Đang diễn ra' };
-                  } else if (p.status === 'UPCOMING') {
-                    statusBadge = { bg: '#e7f5ff', text: '#1971c2', label: 'Sắp diễn ra' };
-                  }
+                    let statusBadge = { bg: '#eef1f7', text: '#5b6479', label: 'Kết thúc' };
+                    if (p.status === 'RUNNING') statusBadge = { bg: '#e3f7ec', text: '#168a4f', label: 'Đang chạy' };
+                    else if (p.status === 'UPCOMING') statusBadge = { bg: '#e7f5ff', text: '#1971c2', label: 'Sắp diễn ra' };
 
-                  return (
-                    <tr
-                      key={p.promotionId}
-                      style={{
-                        background: isSelected ? '#f5f7ff' : '#fff',
-                        borderBottom: '1px solid #f0f2f8',
-                        transition: 'background 0.15s ease',
-                      }}
-                    >
-                      <td style={{ padding: '14px 16px', fontWeight: 700, color: '#8a93a7' }}>
-                        #{p.promotionId}
-                      </td>
-                      <td style={{ padding: '14px 16px' }}>
-                        <div style={{ fontWeight: 700, color: '#1d2433', fontSize: '15px' }}>
-                          {p.promotionName}
-                        </div>
-                      </td>
-                      <td style={{ padding: '14px 16px' }}>
-                        <span
-                          style={{
-                            display: 'inline-block',
-                            padding: '4px 10px',
-                            borderRadius: '999px',
-                            fontSize: '12.5px',
-                            fontWeight: 600,
-                            background: typeCfg.bg,
-                            color: typeCfg.text,
-                            whiteSpace: 'nowrap',
-                          }}
+                    return (
+                      <tr
+                        key={p.promotionId}
+                        onClick={() => void openSidePanel(p.promotionId)}
+                        style={{
+                          background: isSelected ? '#eef2ff' : '#fff',
+                          borderBottom: '1px solid #f0f2f8',
+                          cursor: 'pointer',
+                          transition: 'background 0.12s ease',
+                        }}
+                      >
+                        <td style={{ padding: '12px', fontWeight: 700, color: isSelected ? '#2563eb' : '#8a93a7' }}>
+                          #{p.promotionId}
+                        </td>
+                        <td style={{ padding: '12px' }}>
+                          <div style={{ fontWeight: 700, color: isSelected ? '#1d4ed8' : '#1d2433', fontSize: '14px' }}>
+                            {p.promotionName}
+                          </div>
+                          {isSplitOpen && (
+                            <div style={{ fontSize: '11.5px', color: '#6b7488', marginTop: '2px' }}>
+                              {formatDate(p.startDate)} → {formatDate(p.endDate)}
+                            </div>
+                          )}
+                        </td>
+                        <td style={{ padding: '12px' }}>
+                          <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
+                            <span style={{ padding: '2px 8px', borderRadius: '999px', fontSize: '11.5px', fontWeight: 700, background: pCount > 0 ? '#e6fcf5' : '#f1f3f9', color: pCount > 0 ? '#0ca678' : '#8a93a7' }}>
+                              {pCount} SP
+                            </span>
+                            <span style={{ padding: '2px 8px', borderRadius: '999px', fontSize: '11.5px', fontWeight: 700, background: tCount > 0 ? '#fff4e6' : '#f1f3f9', color: tCount > 0 ? '#d9480f' : '#8a93a7' }}>
+                              {tCount} bậc
+                            </span>
+                            <span style={{ padding: '2px 8px', borderRadius: '999px', fontSize: '11.5px', fontWeight: 700, background: vCount > 0 ? '#f3f0ff' : '#f1f3f9', color: vCount > 0 ? '#6741d9' : '#8a93a7' }}>
+                              {vCount} VC
+                            </span>
+                          </div>
+                        </td>
+                        {!isSplitOpen && (
+                          <td style={{ padding: '12px', fontSize: '13px', whiteSpace: 'nowrap' }}>
+                            <span style={{ fontWeight: 600, color: '#2b303a' }}>{formatDate(p.startDate)}</span>
+                            <span style={{ margin: '0 6px', color: '#adb5bd' }}>→</span>
+                            <span style={{ fontWeight: 600, color: '#2b303a' }}>{formatDate(p.endDate)}</span>
+                          </td>
+                        )}
+                        <td style={{ padding: '12px', whiteSpace: 'nowrap' }}>
+                          <span style={{ display: 'inline-block', padding: '3px 9px', borderRadius: '999px', fontSize: '11.5px', fontWeight: 700, background: statusBadge.bg, color: statusBadge.text }}>
+                            {statusBadge.label}
+                          </span>
+                        </td>
+                        <td
+                          style={{ padding: '12px 10px', textAlign: 'center' }}
+                          onClick={(e) => e.stopPropagation()}
                         >
-                          {typeCfg.label}
-                        </span>
-                      </td>
-                      <td style={{ padding: '14px 16px', fontSize: '13.5px', whiteSpace: 'nowrap' }}>
-                        <span style={{ fontWeight: 600, color: '#2b303a' }}>{formatDate(p.startDate)}</span>
-                        <span style={{ margin: '0 6px', color: '#adb5bd' }}>→</span>
-                        <span style={{ fontWeight: 600, color: '#2b303a' }}>{formatDate(p.endDate)}</span>
-                      </td>
-                      <td style={{ padding: '14px 16px' }}>
-                        <span style={{ fontWeight: 700, color: '#1d2433' }}>{p.itemsCount ?? 0}</span>{' '}
-                        <span style={{ color: '#6b7488', fontSize: '13px' }}>
-                          {p.promoType === 'PRODUCT' ? 'sản phẩm' : p.promoType === 'INVOICE' ? 'bậc' : 'mã voucher'}
-                        </span>
-                      </td>
-                      <td style={{ padding: '14px 16px', whiteSpace: 'nowrap' }}>
-                        <span
-                          style={{
-                            display: 'inline-block',
-                            padding: '4px 10px',
-                            borderRadius: '999px',
-                            fontSize: '12px',
-                            fontWeight: 600,
-                            background: statusBadge.bg,
-                            color: statusBadge.text,
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
-                          {statusBadge.label}
-                        </span>
-                      </td>
-                      <td style={{ padding: '14px 16px', textAlign: 'center' }}>
-                        <label style={{ display: 'inline-flex', cursor: 'pointer', position: 'relative' }}>
                           <input
                             type="checkbox"
                             checked={p.isActive}
                             onChange={() => handleToggleActive(p)}
-                            style={{ width: '18px', height: '18px', accentColor: '#3b5bdb', cursor: 'pointer' }}
+                            style={{ width: '17px', height: '17px', accentColor: '#3b5bdb', cursor: 'pointer' }}
                           />
-                        </label>
-                      </td>
-                      <td style={{ padding: '14px 16px', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                          <button
-                            onClick={() => loadDetail(p.promotionId)}
-                            style={{
-                              padding: '6px 14px',
-                              borderRadius: '8px',
-                              fontSize: '13px',
-                              fontWeight: 600,
-                              cursor: 'pointer',
-                              border: isSelected ? '1px solid #3b5bdb' : '1px solid #d9deea',
-                              background: isSelected ? '#3b5bdb' : '#fff',
-                              color: isSelected ? '#fff' : '#3b5bdb',
-                              boxShadow: isSelected ? '0 2px 6px rgba(59,91,219,0.25)' : 'none',
-                              transition: 'all 0.15s',
-                            }}
+                        </td>
+                        {!isSplitOpen && (
+                          <td
+                            style={{ padding: '12px', textAlign: 'right', whiteSpace: 'nowrap' }}
+                            onClick={(e) => e.stopPropagation()}
                           >
-                            Cấu hình
-                          </button>
-                          <button
-                            onClick={() => {
-                              setEditingPromo(p);
-                              setFormData({
-                                promotionName: p.promotionName,
-                                promoType: p.promoType,
-                                startDate: p.startDate,
-                                endDate: p.endDate,
-                                isActive: p.isActive,
-                              });
-                              setIsModalOpen(true);
-                            }}
-                            className="btn btn--ghost"
-                            style={{ padding: '6px 10px', borderRadius: '8px' }}
-                            title="Chỉnh sửa"
-                          >
-                            <NavIcon name="edit" size={14} />
-                          </button>
-                          <button
-                            onClick={() => handleDeletePromo(p.promotionId)}
-                            className="btn btn--danger"
-                            style={{ padding: '6px 10px', borderRadius: '8px' }}
-                            title="Xóa chương trình"
-                          >
-                            ✕
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
+                            <button
+                              type="button"
+                              onClick={() => handleDeletePromo(p.promotionId)}
+                              className="btn btn--danger"
+                              style={{ padding: '5px 10px', borderRadius: '7px', fontSize: '12.5px' }}
+                              title="Xóa chương trình"
+                            >
+                              ✕
+                            </button>
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
 
-      {/* 5. MODAL CẤU HÌNH CHI TIẾT CHƯƠNG TRÌNH */}
-      {selectedPromoId && (
-        <div
-          className="modal-overlay"
-          onClick={() => {
-            setSelectedPromoId(null);
-            setDetailData(null);
-          }}
-        >
-          <div
-            className="modal"
-            onClick={(e) => e.stopPropagation()}
+        {/* ========== RIGHT: SUBFORM PANEL (STICKY GIỐNG INVOICEDETAILPANEL) ========== */}
+        {isSplitOpen && (
+          <aside
             style={{
-              maxWidth: '880px',
-              width: '95%',
-              maxHeight: '88vh',
+              position: 'sticky',
+              top: '16px',
+              maxHeight: 'calc(100vh - 32px)',
               overflowY: 'auto',
-              background: '#fff',
-              borderRadius: '16px',
-              border: '1px solid #d0d7e6',
-              boxShadow: '0 12px 40px rgba(29, 36, 51, 0.18)',
-              padding: '24px',
+              minWidth: 0,
+              width: '100%',
             }}
           >
-            {detailLoading || !detailData ? (
-              <div style={{ padding: '40px', textAlign: 'center', color: '#8a93a7', fontWeight: 600 }}>
-                Đang nạp cấu hình chương trình khuyến mãi...
-              </div>
-            ) : (
-              <>
-                {/* Header Modal */}
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    paddingBottom: '16px',
-                    borderBottom: '1px solid #eef1f7',
-                    marginBottom: '20px',
-                    flexWrap: 'wrap',
-                    gap: '12px',
-                  }}
-                >
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                      <h2 style={{ fontSize: '18px', fontWeight: 800, margin: 0, color: '#1d2433' }}>
-                        Cấu hình: {detailData.promotion.promotionName}
-                      </h2>
+            <div
+              className="card"
+              style={{
+                marginBottom: 0,
+                padding: '16px 18px',
+                background: '#fff',
+                borderRadius: '14px',
+                border: '1px solid #d0d7e6',
+                boxShadow: '0 6px 20px rgba(29, 36, 51, 0.08)',
+              }}
+            >
+              {/* Header Panel: Mã chương trình + Tên + Nút đóng ✕ */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', marginBottom: '10px' }}>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 800, color: '#1d2433' }}>
+                      Chương trình #{selectedPromoId}
+                    </h3>
+                    {detailData && (
                       <span
                         style={{
-                          padding: '3px 10px',
+                          padding: '2px 9px',
                           borderRadius: '999px',
-                          fontSize: '12px',
-                          fontWeight: 600,
-                          background: PROMO_TYPE_CONFIG[detailData.promotion.promoType].bg,
-                          color: PROMO_TYPE_CONFIG[detailData.promotion.promoType].text,
+                          fontSize: '11.5px',
+                          fontWeight: 700,
+                          background:
+                            detailData.promotion.status === 'RUNNING'
+                              ? '#e3f7ec'
+                              : detailData.promotion.status === 'UPCOMING'
+                                ? '#e7f5ff'
+                                : '#eef1f7',
+                          color:
+                            detailData.promotion.status === 'RUNNING'
+                              ? '#168a4f'
+                              : detailData.promotion.status === 'UPCOMING'
+                                ? '#1971c2'
+                                : '#5b6479',
                         }}
                       >
-                        {PROMO_TYPE_CONFIG[detailData.promotion.promoType].label}
+                        {detailData.promotion.status === 'RUNNING'
+                          ? 'Đang diễn ra'
+                          : detailData.promotion.status === 'UPCOMING'
+                            ? 'Sắp diễn ra'
+                            : 'Đã kết thúc'}
+                      </span>
+                    )}
+                  </div>
+                  {detailData && (
+                    <div style={{ fontSize: '13px', color: '#475066', fontWeight: 600, marginTop: '3px' }}>
+                      {detailData.promotion.promotionName}{' '}
+                      <span style={{ color: '#8a93a7', fontWeight: 500 }}>
+                        ({formatDate(detailData.promotion.startDate)} → {formatDate(detailData.promotion.endDate)})
                       </span>
                     </div>
-                    <div style={{ fontSize: '13px', color: '#8a93a7', marginTop: '4px' }}>
-                      Hiệu lực từ <strong>{formatDate(detailData.promotion.startDate)}</strong> đến{' '}
-                      <strong>{formatDate(detailData.promotion.endDate)}</strong>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedPromoId(null);
-                      setDetailData(null);
-                    }}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      padding: '8px 16px',
-                      borderRadius: '8px',
-                      fontSize: '13px',
-                      fontWeight: 700,
-                      background: '#f1f3f9',
-                      color: '#475066',
-                      border: '1px solid #d9deea',
-                      cursor: 'pointer',
-                      boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
-                      transition: 'all 0.15s ease',
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.background = '#ffe3e3';
-                      e.currentTarget.style.color = '#c92a2a';
-                      e.currentTarget.style.borderColor = '#ffa8a8';
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.background = '#f1f3f9';
-                      e.currentTarget.style.color = '#475066';
-                      e.currentTarget.style.borderColor = '#d9deea';
-                    }}
-                  >
-                    ✕ Đóng
-                  </button>
+                  )}
                 </div>
 
-                {/* TAB 1: PRODUCT */}
-              {detailData.promotion.promoType === 'PRODUCT' && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                  {/* Form thêm sản phẩm */}
-                  <div
-                    style={{
-                      background: '#f8f9fc',
-                      padding: '16px',
-                      borderRadius: '12px',
-                      border: '1px solid #e3e8f2',
-                      display: 'flex',
-                      flexWrap: 'wrap',
-                      gap: '12px',
-                      alignItems: 'flex-end',
-                    }}
-                  >
-                    <div style={{ flex: '1', minWidth: '260px' }}>
-                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#475066', marginBottom: '6px' }}>
-                        Chọn sản phẩm áp dụng:
-                      </label>
-                      <select
-                        value={selectedProductId}
-                        onChange={(e) => setSelectedProductId(e.target.value ? Number(e.target.value) : '')}
+                <button
+                  type="button"
+                  onClick={closeSidePanel}
+                  className="btn btn--ghost"
+                  style={{ padding: '4px 10px', fontSize: '15px', lineHeight: 1, flexShrink: 0 }}
+                  title="Đóng bảng chi tiết"
+                >
+                  ✕
+                </button>
+              </div>
+
+              {/* Thanh Tab gạch chân giống InvoiceDetailPanel */}
+              <div style={{ display: 'flex', gap: '2px', borderBottom: '1px solid #e5e7eb', marginBottom: '14px', overflowX: 'auto' }}>
+                {(
+                  [
+                    ['INFO', 'Thông tin'],
+                    ['PRODUCT', `Sản phẩm (${detailData?.products.length ?? 0})`],
+                    ['INVOICE', `Bậc HĐ (${detailData?.tiers.length ?? 0})`],
+                    ['VOUCHER', `Voucher (${detailData?.vouchers.total ?? 0})`],
+                  ] as const
+                ).map(([key, label]) => {
+                  const active = activeTab === key;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setActiveTab(key)}
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        borderBottom: active ? '2px solid #2563eb' : '2px solid transparent',
+                        padding: '8px 11px',
+                        cursor: 'pointer',
+                        fontSize: '13px',
+                        fontWeight: active ? 700 : 500,
+                        color: active ? '#2563eb' : '#4b5563',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {detailLoading || !detailData ? (
+                <div style={{ padding: '36px 16px', textAlign: 'center', color: '#8a93a7', fontSize: '13.5px' }}>
+                  Đang tải dữ liệu chương trình...
+                </div>
+              ) : (
+                <>
+                  {/* ===== TAB 1: THÔNG TIN CHƯƠNG TRÌNH (MAIN FORM + TỔNG HỢP ƯU ĐÃI ĐANG CÓ) ===== */}
+                  {activeTab === 'INFO' && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                      <form onSubmit={handleSaveMainForm} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                        <div>
+                          <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#475066', marginBottom: '5px' }}>
+                            Tên chương trình khuyến mãi:
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={mainForm.promotionName}
+                            onChange={(e) => setMainForm({ ...mainForm, promotionName: e.target.value })}
+                            style={{
+                              width: '100%',
+                              padding: '8px 11px',
+                              border: '1px solid #d9deea',
+                              borderRadius: '8px',
+                              fontSize: '13.5px',
+                              fontWeight: 600,
+                            }}
+                          />
+                        </div>
+
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                          <div>
+                            <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#475066', marginBottom: '5px' }}>
+                              Ngày bắt đầu:
+                            </label>
+                            <input
+                              type="date"
+                              required
+                              value={mainForm.startDate}
+                              onChange={(e) => setMainForm({ ...mainForm, startDate: e.target.value })}
+                              style={{ width: '100%', padding: '8px 10px', border: '1px solid #d9deea', borderRadius: '8px', fontSize: '13.5px' }}
+                            />
+                          </div>
+                          <div>
+                            <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#475066', marginBottom: '5px' }}>
+                              Ngày kết thúc:
+                            </label>
+                            <input
+                              type="date"
+                              required
+                              value={mainForm.endDate}
+                              onChange={(e) => setMainForm({ ...mainForm, endDate: e.target.value })}
+                              style={{ width: '100%', padding: '8px 10px', border: '1px solid #d9deea', borderRadius: '8px', fontSize: '13.5px' }}
+                            />
+                          </div>
+                        </div>
+
+                        <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13.5px', fontWeight: 600, color: '#1d2433', cursor: 'pointer', padding: '4px 0' }}>
+                          <input
+                            type="checkbox"
+                            checked={mainForm.isActive}
+                            onChange={(e) => setMainForm({ ...mainForm, isActive: e.target.checked })}
+                            style={{ width: '16px', height: '16px', accentColor: '#2563eb' }}
+                          />
+                          Đang kích hoạt chương trình
+                        </label>
+
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', paddingTop: '8px', borderTop: '1px solid #eef1f7' }}>
+                          <button
+                            type="button"
+                            onClick={() => handleDeletePromo(detailData.promotion.promotionId)}
+                            className="btn btn--danger"
+                            style={{ padding: '7px 14px', borderRadius: '8px', fontSize: '13px', fontWeight: 700 }}
+                          >
+                            Xóa chương trình
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={savingMain}
+                            className="btn btn--primary"
+                            style={{ padding: '8px 18px', borderRadius: '8px', fontSize: '13.5px', fontWeight: 700 }}
+                          >
+                            {savingMain ? 'Đang lưu...' : 'Lưu thay đổi'}
+                          </button>
+                        </div>
+                      </form>
+
+                      {/* TỔNG HỢP CÁC KHUYẾN MÃI ĐANG CÓ TRONG CHƯƠNG TRÌNH (1 BẢNG DUY NHẤT, CÓ NÚT XÓA TRỰC TIẾP) */}
+                      <div style={{ borderTop: '1px solid #e5e7eb', paddingTop: '14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                          <div style={{ fontSize: '13.5px', fontWeight: 800, color: '#1d2433' }}>
+                            Khuyến mãi đang có ({detailData.products.length + detailData.tiers.length + (detailData.vouchers?.items.length ?? 0)})
+                          </div>
+                        </div>
+
+                        <div style={{ overflowX: 'auto', border: '1px solid #e3e8f2', borderRadius: '10px' }}>
+                          <table className="table" style={{ margin: 0, fontSize: '12.5px' }}>
+                            <thead>
+                              <tr style={{ background: '#f8f9fc' }}>
+                                <th style={{ width: '82px', padding: '8px 10px' }}>Loại</th>
+                                <th style={{ padding: '8px 8px' }}>Áp dụng</th>
+                                <th style={{ padding: '8px 8px', textAlign: 'center' }}>Mức giảm</th>
+                                <th style={{ width: '48px', padding: '8px 6px', textAlign: 'center' }}>Xóa</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {detailData.products.length === 0 &&
+                              detailData.tiers.length === 0 &&
+                              (detailData.vouchers?.items || []).length === 0 ? (
+                                <tr>
+                                  <td colSpan={4} style={{ padding: '22px', textAlign: 'center', color: '#8a93a7' }}>
+                                    Chưa có ưu đãi nào. Chọn tab <strong>Sản phẩm</strong>, <strong>Bậc HĐ</strong> hoặc <strong>Voucher</strong> để thêm.
+                                  </td>
+                                </tr>
+                              ) : (
+                                <>
+                                  {detailData.products.map((p) => (
+                                    <tr key={`prod-${p.productId}`}>
+                                      <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>
+                                        <span style={{ display: 'inline-block', padding: '2px 7px', borderRadius: '999px', fontSize: '11px', fontWeight: 700, background: '#e6fcf5', color: '#0ca678' }}>
+                                          Sản phẩm
+                                        </span>
+                                      </td>
+                                      <td style={{ padding: '8px 8px' }}>
+                                        <div style={{ fontWeight: 600, color: '#1d2433' }}>
+                                          #{p.productId} · {p.productName}
+                                        </div>
+                                        <div style={{ fontSize: '11px', color: '#8a93a7' }}>
+                                          <span style={{ textDecoration: 'line-through' }}>{formatVnd(p.currentPrice)}</span> →{' '}
+                                          <strong style={{ color: '#0ca678' }}>{formatVnd(p.salePrice)}</strong>
+                                        </div>
+                                      </td>
+                                      <td style={{ padding: '8px 8px', textAlign: 'center' }}>
+                                        {renderDiscountBadge(p, 'product')}
+                                      </td>
+                                      <td style={{ padding: '8px 6px', textAlign: 'center' }}>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleRemoveProduct(p.productId)}
+                                          style={{
+                                            padding: '4px 8px',
+                                            borderRadius: '6px',
+                                            fontSize: '11.5px',
+                                            fontWeight: 700,
+                                            border: '1px solid #fca5a5',
+                                            background: '#fef2f2',
+                                            color: '#b91c1c',
+                                            cursor: 'pointer',
+                                          }}
+                                          title="Xóa sản phẩm khuyến mãi"
+                                        >
+                                          ✕
+                                        </button>
+                                      </td>
+                                    </tr>
+                                  ))}
+
+                                  {detailData.tiers.map((t) => (
+                                    <tr key={`tier-${t.minInvoiceAmount}`}>
+                                      <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>
+                                        <span style={{ display: 'inline-block', padding: '2px 7px', borderRadius: '999px', fontSize: '11px', fontWeight: 700, background: '#fff4e6', color: '#d9480f' }}>
+                                          Bậc HĐ
+                                        </span>
+                                      </td>
+                                      <td style={{ padding: '8px 8px', fontWeight: 600, color: '#1d2433' }}>
+                                        Đơn từ <span style={{ color: '#d9480f' }}>{formatVnd(t.minInvoiceAmount)}</span>
+                                      </td>
+                                      <td style={{ padding: '8px 8px', textAlign: 'center' }}>
+                                        {renderDiscountBadge(t, 'invoice')}
+                                      </td>
+                                      <td style={{ padding: '8px 6px', textAlign: 'center' }}>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleRemoveTier(t.minInvoiceAmount)}
+                                          style={{
+                                            padding: '4px 8px',
+                                            borderRadius: '6px',
+                                            fontSize: '11.5px',
+                                            fontWeight: 700,
+                                            border: '1px solid #fca5a5',
+                                            background: '#fef2f2',
+                                            color: '#b91c1c',
+                                            cursor: 'pointer',
+                                          }}
+                                          title="Xóa bậc hóa đơn"
+                                        >
+                                          ✕
+                                        </button>
+                                      </td>
+                                    </tr>
+                                  ))}
+
+                                  {(detailData.vouchers?.items || []).map((v) => (
+                                    <tr key={`vc-${v.voucherCode}`}>
+                                      <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>
+                                        <span style={{ display: 'inline-block', padding: '2px 7px', borderRadius: '999px', fontSize: '11px', fontWeight: 700, background: '#f3f0ff', color: '#6741d9' }}>
+                                          Voucher
+                                        </span>
+                                      </td>
+                                      <td style={{ padding: '8px 8px' }}>
+                                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+                                          <code style={{ background: '#f1f3f9', padding: '2px 6px', borderRadius: '5px', fontWeight: 700, fontSize: '11.5px', color: '#1d2433', border: '1px solid #e3e8f2' }}>
+                                            {v.voucherCode}
+                                          </code>
+                                          <button
+                                            type="button"
+                                            onClick={() => navigator.clipboard.writeText(v.voucherCode)}
+                                            title="Sao chép mã"
+                                            style={{
+                                              padding: '1px 5px',
+                                              borderRadius: '4px',
+                                              border: '1px solid #d9deea',
+                                              background: '#fff',
+                                              color: '#475066',
+                                              fontSize: '10.5px',
+                                              fontWeight: 600,
+                                              cursor: 'pointer',
+                                            }}
+                                          >
+                                            Copy
+                                          </button>
+                                          <span style={{ fontSize: '11px', color: '#6b7488' }}>
+                                            ({v.usedCount}/{v.usageLimit ?? '∞'})
+                                          </span>
+                                        </div>
+                                      </td>
+                                      <td style={{ padding: '8px 8px', textAlign: 'center' }}>
+                                        {renderDiscountBadge(v, 'voucher')}
+                                      </td>
+                                      <td style={{ padding: '8px 6px', textAlign: 'center' }}>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleRemoveVoucher(v)}
+                                          style={{
+                                            padding: '4px 8px',
+                                            borderRadius: '6px',
+                                            fontSize: '11.5px',
+                                            fontWeight: 700,
+                                            border: '1px solid #fca5a5',
+                                            background: '#fef2f2',
+                                            color: '#b91c1c',
+                                            cursor: 'pointer',
+                                          }}
+                                          title="Xóa mã voucher"
+                                        >
+                                          ✕
+                                        </button>
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </>
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* ===== TAB 2: SUBFORM SẢN PHẨM (% CÓ TỐI ĐA + TIỀN CỐ ĐỊNH) ===== */}
+                  {activeTab === 'PRODUCT' && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                      <div
                         style={{
-                          width: '100%',
-                          padding: '9px 12px',
-                          border: '1px solid #d9deea',
-                          borderRadius: '8px',
-                          fontSize: '14px',
-                          background: '#fff',
+                          background: '#f8f9fc',
+                          padding: '12px',
+                          borderRadius: '10px',
+                          border: '1px solid #e3e8f2',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '10px',
                         }}
                       >
-                        <option value="">-- Chọn sản phẩm từ danh mục kho --</option>
-                        {allProducts.map((prod) => (
-                          <option key={prod.productId} value={prod.productId}>
-                            {prod.productName} ({formatVnd(prod.currentPrice)})
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                        <div ref={productPickerRef} style={{ position: 'relative' }}>
+                          <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475066', marginBottom: '4px' }}>
+                            Chọn sản phẩm áp dụng (gõ tên hoặc mã SP để tìm):
+                          </label>
+                          <div style={{ position: 'relative' }}>
+                            <input
+                              type="text"
+                              placeholder="Nhập tên sản phẩm hoặc mã (VD: 12, Nike...)"
+                              value={productSearchQuery}
+                              onFocus={() => setProductDropdownOpen(true)}
+                              onChange={(e) => {
+                                setProductSearchQuery(e.target.value);
+                                setSelectedProductId('');
+                                setProductDropdownOpen(true);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Escape') setProductDropdownOpen(false);
+                              }}
+                              style={{
+                                width: '100%',
+                                padding: '8px 32px 8px 10px',
+                                border: productDropdownOpen ? '1px solid #3b5bdb' : '1px solid #d9deea',
+                                borderRadius: '8px',
+                                fontSize: '13px',
+                                background: '#fff',
+                                outline: 'none',
+                                fontWeight: selectedProductId !== '' ? 600 : 400,
+                              }}
+                            />
+                            {productSearchQuery ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setProductSearchQuery('');
+                                  setSelectedProductId('');
+                                  setProductDropdownOpen(true);
+                                }}
+                                title="Xóa lựa chọn"
+                                style={{
+                                  position: 'absolute',
+                                  right: '8px',
+                                  top: '50%',
+                                  transform: 'translateY(-50%)',
+                                  background: 'none',
+                                  border: 'none',
+                                  color: '#8a93a7',
+                                  cursor: 'pointer',
+                                  fontSize: '13px',
+                                  padding: '2px 4px',
+                                }}
+                              >
+                                ✕
+                              </button>
+                            ) : (
+                              <span
+                                onClick={() => setProductDropdownOpen((prev) => !prev)}
+                                style={{
+                                  position: 'absolute',
+                                  right: '10px',
+                                  top: '50%',
+                                  transform: 'translateY(-50%)',
+                                  color: '#8a93a7',
+                                  fontSize: '11px',
+                                  cursor: 'pointer',
+                                  userSelect: 'none',
+                                }}
+                              >
+                                {productDropdownOpen ? '▲' : '▼'}
+                              </span>
+                            )}
+                          </div>
 
-                    <div style={{ width: '130px' }}>
-                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#475066', marginBottom: '6px' }}>
-                        % Giảm giá:
-                      </label>
-                      <div style={{ position: 'relative' }}>
-                        <input
-                          type="number"
-                          min="1"
-                          max="100"
-                          value={productDiscount}
-                          onChange={(e) => setProductDiscount(Number(e.target.value))}
-                          style={{
-                            width: '100%',
-                            padding: '9px 24px 9px 12px',
-                            border: '1px solid #d9deea',
-                            borderRadius: '8px',
-                            fontSize: '14px',
-                            fontWeight: 700,
-                          }}
-                        />
-                        <span style={{ position: 'absolute', right: '10px', top: '9px', color: '#8a93a7', fontWeight: 600 }}>%</span>
-                      </div>
-                    </div>
+                          {productDropdownOpen && (
+                            <div
+                              style={{
+                                position: 'absolute',
+                                top: 'calc(100% + 4px)',
+                                left: 0,
+                                right: 0,
+                                zIndex: 30,
+                                background: '#fff',
+                                border: '1px solid #d0d7e6',
+                                borderRadius: '10px',
+                                boxShadow: '0 8px 24px rgba(29, 36, 51, 0.14)',
+                                maxHeight: '240px',
+                                overflowY: 'auto',
+                              }}
+                            >
+                              {productSearchLoading && (
+                                <div style={{ padding: '8px 12px', fontSize: '12px', color: '#6b7488', borderBottom: '1px solid #f0f2f8' }}>
+                                  Đang tìm thêm sản phẩm...
+                                </div>
+                              )}
+                              {filteredProducts.length === 0 ? (
+                                <div style={{ padding: '14px 12px', textAlign: 'center', fontSize: '12.5px', color: '#8a93a7' }}>
+                                  Không tìm thấy sản phẩm khớp &quot;{productSearchQuery}&quot;
+                                </div>
+                              ) : (
+                                filteredProducts.map((prod) => {
+                                  const alreadyAdded = existingProductIds.has(prod.productId);
+                                  const isPicked = selectedProductId === prod.productId;
+                                  return (
+                                    <button
+                                      key={prod.productId}
+                                      type="button"
+                                      disabled={alreadyAdded}
+                                      onClick={() => {
+                                        setSelectedProductId(prod.productId);
+                                        setProductSearchQuery(`#${prod.productId} · ${prod.productName}`);
+                                        setProductDropdownOpen(false);
+                                      }}
+                                      style={{
+                                        width: '100%',
+                                        textAlign: 'left',
+                                        padding: '8px 11px',
+                                        border: 0,
+                                        borderBottom: '1px solid #f1f3f9',
+                                        background: isPicked ? '#eef2ff' : alreadyAdded ? '#f8f9fc' : '#fff',
+                                        cursor: alreadyAdded ? 'not-allowed' : 'pointer',
+                                        opacity: alreadyAdded ? 0.6 : 1,
+                                        display: 'flex',
+                                        justifyContent: 'space-between',
+                                        alignItems: 'center',
+                                        gap: '8px',
+                                        fontSize: '12.5px',
+                                      }}
+                                    >
+                                      <div style={{ minWidth: 0, flex: 1 }}>
+                                        <span style={{ fontWeight: 700, color: '#3b5bdb', marginRight: '6px' }}>
+                                          #{prod.productId}
+                                        </span>
+                                        <span style={{ fontWeight: 600, color: '#1d2433' }}>{prod.productName}</span>
+                                      </div>
+                                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                                        <span style={{ color: '#6b7488', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                                          {formatVnd(prod.currentPrice)}
+                                        </span>
+                                        {alreadyAdded && (
+                                          <span
+                                            style={{
+                                              fontSize: '10.5px',
+                                              fontWeight: 700,
+                                              padding: '1px 6px',
+                                              borderRadius: '999px',
+                                              background: '#e3f7ec',
+                                              color: '#168a4f',
+                                            }}
+                                          >
+                                            Đã có
+                                          </span>
+                                        )}
+                                      </div>
+                                    </button>
+                                  );
+                                })
+                              )}
+                            </div>
+                          )}
+                        </div>
 
-                    <button
-                      onClick={handleAddProduct}
-                      disabled={!selectedProductId}
-                      className="btn btn--primary"
-                      style={{
-                        padding: '10px 18px',
-                        borderRadius: '8px',
-                        background: '#0ca678',
-                      }}
-                    >
-                      Thêm vào danh sách
-                    </button>
-                  </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                          <div>
+                            <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475066', marginBottom: '4px' }}>
+                              Kiểu giảm giá:
+                            </label>
+                            <select
+                              value={productDiscountType}
+                              onChange={(e) => setProductDiscountType(e.target.value as DiscountType)}
+                              style={{ width: '100%', padding: '8px 10px', border: '1px solid #d9deea', borderRadius: '8px', fontSize: '13px', background: '#fff', fontWeight: 600 }}
+                            >
+                              <option value="PERCENT">Theo % (có tối đa)</option>
+                              <option value="FIXED">Theo số tiền (VNĐ)</option>
+                            </select>
+                          </div>
 
-                  {/* Bảng sản phẩm */}
-                  <div style={{ overflowX: 'auto', border: '1px solid #e3e8f2', borderRadius: '12px' }}>
-                    <table className="table" style={{ margin: 0 }}>
-                      <thead>
-                        <tr style={{ background: '#f8f9fc' }}>
-                          <th style={{ width: '70px', padding: '12px' }}>Mã SP</th>
-                          <th style={{ padding: '12px' }}>Tên sản phẩm</th>
-                          <th style={{ padding: '12px', textAlign: 'right' }}>Giá niêm yết</th>
-                          <th style={{ padding: '12px', textAlign: 'center' }}>Chiết khấu</th>
-                          <th style={{ padding: '12px', textAlign: 'right' }}>Giá sau giảm</th>
-                          <th style={{ width: '90px', padding: '12px', textAlign: 'center' }}>Thao tác</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {(detailData.products || []).length === 0 ? (
-                          <tr>
-                            <td colSpan={6} style={{ padding: '30px', textAlign: 'center', color: '#8a93a7' }}>
-                              Chưa có sản phẩm nào được gán vào chương trình này.
-                            </td>
-                          </tr>
-                        ) : (
-                          detailData.products?.map((p) => (
-                            <tr key={p.productId}>
-                              <td style={{ padding: '12px', fontWeight: 700, color: '#8a93a7' }}>#{p.productId}</td>
-                              <td style={{ padding: '12px', fontWeight: 600 }}>{p.productName}</td>
-                              <td style={{ padding: '12px', textAlign: 'right', color: '#8a93a7', textDecoration: 'line-through' }}>
-                                {formatVnd(p.currentPrice)}
-                              </td>
-                              <td style={{ padding: '12px', textAlign: 'center' }}>
-                                <span style={{ background: '#fff0f6', color: '#d6336c', fontWeight: 800, padding: '3px 8px', borderRadius: '6px' }}>
-                                  -{p.discountPercent}%
-                                </span>
-                              </td>
-                              <td style={{ padding: '12px', textAlign: 'right', fontWeight: 800, color: '#0ca678' }}>
-                                {formatVnd(p.salePrice)}
-                              </td>
-                              <td style={{ padding: '12px', textAlign: 'center' }}>
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveProduct(p.productId)}
-                                  style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    padding: '6px 14px',
-                                    borderRadius: '8px',
-                                    fontSize: '12.5px',
-                                    fontWeight: 700,
-                                    border: '1px solid #fca5a5',
-                                    background: '#fef2f2',
-                                    color: '#b91c1c',
-                                    cursor: 'pointer',
-                                    boxShadow: '0 1px 2px rgba(185, 28, 28, 0.08)',
-                                    transition: 'all 0.15s ease',
-                                  }}
-                                  onMouseEnter={(e) => {
-                                    e.currentTarget.style.background = '#fee2e2';
-                                    e.currentTarget.style.borderColor = '#f87171';
-                                  }}
-                                  onMouseLeave={(e) => {
-                                    e.currentTarget.style.background = '#fef2f2';
-                                    e.currentTarget.style.borderColor = '#fca5a5';
-                                  }}
-                                  title="Xóa sản phẩm khỏi chương trình"
-                                >
-                                  Xóa
-                                </button>
-                              </td>
-                            </tr>
-                          ))
+                          {productDiscountType === 'PERCENT' ? (
+                            <div>
+                              <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475066', marginBottom: '4px' }}>
+                                Phần trăm giảm (%):
+                              </label>
+                              <input
+                                type="number"
+                                min="1"
+                                max="100"
+                                value={productDiscountPct}
+                                onChange={(e) => setProductDiscountPct(Number(e.target.value))}
+                                style={{ width: '100%', padding: '8px 10px', border: '1px solid #d9deea', borderRadius: '8px', fontSize: '13px', fontWeight: 700 }}
+                              />
+                            </div>
+                          ) : (
+                            <div>
+                              <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475066', marginBottom: '4px' }}>
+                                Số tiền giảm (VNĐ):
+                              </label>
+                              <input
+                                type="number"
+                                min="1000"
+                                step="10000"
+                                value={productFixedAmount}
+                                onChange={(e) => setProductFixedAmount(Number(e.target.value))}
+                                style={{ width: '100%', padding: '8px 10px', border: '1px solid #d9deea', borderRadius: '8px', fontSize: '13px', fontWeight: 700 }}
+                              />
+                            </div>
+                          )}
+                        </div>
+
+                        {productDiscountType === 'PERCENT' && (
+                          <div>
+                            <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475066', marginBottom: '4px' }}>
+                              Giảm tối đa / sản phẩm (VNĐ — để trống nếu không giới hạn):
+                            </label>
+                            <input
+                              type="number"
+                              min="1000"
+                              step="10000"
+                              placeholder="VD: 100000"
+                              value={productMaxDiscount}
+                              onChange={(e) => setProductMaxDiscount(e.target.value ? Number(e.target.value) : '')}
+                              style={{ width: '100%', padding: '8px 10px', border: '1px solid #d9deea', borderRadius: '8px', fontSize: '13px', background: '#fff' }}
+                            />
+                          </div>
                         )}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-
-              {/* TAB 2: INVOICE */}
-              {detailData.promotion.promoType === 'INVOICE' && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                  {/* Form thêm bậc */}
-                  <div
-                    style={{
-                      background: '#f8f9fc',
-                      padding: '16px',
-                      borderRadius: '12px',
-                      border: '1px solid #e3e8f2',
-                      display: 'flex',
-                      flexWrap: 'wrap',
-                      gap: '12px',
-                      alignItems: 'flex-end',
-                    }}
-                  >
-                    <div style={{ flex: '1', minWidth: '220px' }}>
-                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#475066', marginBottom: '6px' }}>
-                        Mức đơn hàng tối thiểu (VNĐ):
-                      </label>
-                      <input
-                        type="number"
-                        step="50000"
-                        min="0"
-                        value={tierMinAmount}
-                        onChange={(e) => setTierMinAmount(Number(e.target.value))}
-                        style={{
-                          width: '100%',
-                          padding: '9px 12px',
-                          border: '1px solid #d9deea',
-                          borderRadius: '8px',
-                          fontSize: '14px',
-                          fontWeight: 700,
-                        }}
-                      />
-                    </div>
-
-                    <div style={{ width: '130px' }}>
-                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#475066', marginBottom: '6px' }}>
-                        % Giảm giá:
-                      </label>
-                      <div style={{ position: 'relative' }}>
-                        <input
-                          type="number"
-                          min="1"
-                          max="100"
-                          value={tierDiscount}
-                          onChange={(e) => setTierDiscount(Number(e.target.value))}
-                          style={{
-                            width: '100%',
-                            padding: '9px 24px 9px 12px',
-                            border: '1px solid #d9deea',
-                            borderRadius: '8px',
-                            fontSize: '14px',
-                            fontWeight: 700,
-                          }}
-                        />
-                        <span style={{ position: 'absolute', right: '10px', top: '9px', color: '#8a93a7', fontWeight: 600 }}>%</span>
-                      </div>
-                    </div>
-
-                    <button
-                      onClick={handleAddTier}
-                      className="btn btn--primary"
-                      style={{
-                        padding: '10px 18px',
-                        borderRadius: '8px',
-                        background: '#d9480f',
-                      }}
-                    >
-                      Thêm bậc ưu đãi
-                    </button>
-                  </div>
-
-                  {/* Bảng bậc chiết khấu */}
-                  <div style={{ overflowX: 'auto', border: '1px solid #e3e8f2', borderRadius: '12px' }}>
-                    <table className="table" style={{ margin: 0 }}>
-                      <thead>
-                        <tr style={{ background: '#f8f9fc' }}>
-                          <th style={{ padding: '12px' }}>Điều kiện áp dụng</th>
-                          <th style={{ padding: '12px', textAlign: 'center' }}>Tỷ lệ giảm giá</th>
-                          <th style={{ width: '90px', padding: '12px', textAlign: 'center' }}>Thao tác</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {(detailData.tiers || []).length === 0 ? (
-                          <tr>
-                            <td colSpan={3} style={{ padding: '30px', textAlign: 'center', color: '#8a93a7' }}>
-                              Chưa có bậc giảm giá nào được thiết lập.
-                            </td>
-                          </tr>
-                        ) : (
-                          detailData.tiers?.map((t) => (
-                            <tr key={t.minInvoiceAmount}>
-                              <td style={{ padding: '12px', fontWeight: 600, fontSize: '15px' }}>
-                                Đơn hàng từ <span style={{ color: '#d9480f' }}>{formatVnd(t.minInvoiceAmount)}</span> trở lên
-                              </td>
-                              <td style={{ padding: '12px', textAlign: 'center' }}>
-                                <span style={{ background: '#fff4e6', color: '#d9480f', fontWeight: 800, padding: '4px 12px', borderRadius: '6px', fontSize: '14px' }}>
-                                  Giảm {t.discountPercent}%
-                                </span>
-                              </td>
-                              <td style={{ padding: '12px', textAlign: 'center' }}>
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveTier(t.minInvoiceAmount)}
-                                  style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    padding: '6px 14px',
-                                    borderRadius: '8px',
-                                    fontSize: '12.5px',
-                                    fontWeight: 700,
-                                    border: '1px solid #fca5a5',
-                                    background: '#fef2f2',
-                                    color: '#b91c1c',
-                                    cursor: 'pointer',
-                                    boxShadow: '0 1px 2px rgba(185, 28, 28, 0.08)',
-                                    transition: 'all 0.15s ease',
-                                  }}
-                                  onMouseEnter={(e) => {
-                                    e.currentTarget.style.background = '#fee2e2';
-                                    e.currentTarget.style.borderColor = '#f87171';
-                                  }}
-                                  onMouseLeave={(e) => {
-                                    e.currentTarget.style.background = '#fef2f2';
-                                    e.currentTarget.style.borderColor = '#fca5a5';
-                                  }}
-                                  title="Xóa bậc giảm giá này"
-                                >
-                                  Xóa
-                                </button>
-                              </td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-
-              {/* TAB 3: VOUCHER */}
-              {detailData.promotion.promoType === 'VOUCHER' && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                  {/* Action Bar */}
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-                    <div style={{ fontWeight: 700, color: '#1d2433' }}>
-                      Mã Voucher phát hành: <span style={{ color: '#6741d9' }}>{detailData.vouchers?.items.length ?? 0}</span>
-                    </div>
 
                     <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
                     <button
@@ -1465,250 +1838,499 @@ export default function AdminPromotionsPage() {
                     </div>
                   </div>
 
-                  {/* Form tạo mã thủ công */}
-                  <div
-                    style={{
-                      background: '#f8f9fc',
-                      padding: '16px',
-                      borderRadius: '12px',
-                      border: '1px solid #e3e8f2',
-                      display: 'flex',
-                      flexWrap: 'wrap',
-                      gap: '12px',
-                      alignItems: 'flex-end',
-                    }}
-                  >
-                    <div style={{ flex: '2', minWidth: '180px' }}>
-                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#475066', marginBottom: '6px' }}>
-                        Mã voucher (tự nhập):
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="VD: CHAOHET2026"
-                        value={singleVoucherCode}
-                        onChange={(e) => setSingleVoucherCode(e.target.value.toUpperCase())}
-                        style={{
-                          width: '100%',
-                          padding: '9px 12px',
-                          border: '1px solid #d9deea',
-                          borderRadius: '8px',
-                          fontSize: '14px',
-                          fontWeight: 700,
-                          letterSpacing: '0.5px',
-                        }}
-                      />
-                    </div>
-
-                    <div style={{ width: '110px' }}>
-                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#475066', marginBottom: '6px' }}>
-                        % Giảm:
-                      </label>
-                      <input
-                        type="number"
-                        min="1"
-                        max="100"
-                        value={singleVoucherPct}
-                        onChange={(e) => setSingleVoucherPct(Number(e.target.value))}
-                        style={{
-                          width: '100%',
-                          padding: '9px 12px',
-                          border: '1px solid #d9deea',
-                          borderRadius: '8px',
-                          fontSize: '14px',
-                          fontWeight: 700,
-                        }}
-                      />
-                    </div>
-
-                    <div style={{ width: '150px' }}>
-                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#475066', marginBottom: '6px' }}>
-                        Giới hạn lượt dùng:
-                      </label>
-                      <input
-                        type="number"
-                        min="1"
-                        placeholder="Không giới hạn"
-                        value={singleVoucherLimit}
-                        onChange={(e) => setSingleVoucherLimit(e.target.value ? Number(e.target.value) : '')}
-                        style={{
-                          width: '100%',
-                          padding: '9px 12px',
-                          border: '1px solid #d9deea',
-                          borderRadius: '8px',
-                          fontSize: '14px',
-                        }}
-                      />
-                    </div>
-
-                    <button
-                      onClick={handleCreateSingleVoucher}
-                      disabled={!singleVoucherCode.trim()}
-                      className="btn btn--primary"
-                      style={{
-                        padding: '10px 18px',
-                        borderRadius: '8px',
-                        background: '#3b5bdb',
-                      }}
-                    >
-                      Tạo mã này
-                    </button>
-                  </div>
-
-                  {/* Bảng danh sách voucher */}
-                  <div style={{ overflowX: 'auto', border: '1px solid #e3e8f2', borderRadius: '12px' }}>
-                    <table className="table" style={{ margin: 0 }}>
-                      <thead>
-                        <tr style={{ background: '#f8f9fc' }}>
-                          <th style={{ padding: '12px' }}>Mã Voucher</th>
-                          <th style={{ padding: '12px', textAlign: 'center' }}>Mức giảm</th>
-                          <th style={{ padding: '12px', textAlign: 'center' }}>Đã dùng / Giới hạn</th>
-                          <th style={{ padding: '12px', textAlign: 'center' }}>Tình trạng</th>
-                          <th style={{ width: '130px', padding: '12px', textAlign: 'right' }}>Thao tác</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {(detailData.vouchers?.items || []).length === 0 ? (
-                          <tr>
-                            <td colSpan={5} style={{ padding: '30px', textAlign: 'center', color: '#8a93a7' }}>
-                              Chưa có mã voucher nào được tạo.
-                            </td>
-                          </tr>
-                        ) : (
-                          detailData.vouchers?.items.map((v) => (
-                            <tr key={v.voucherCode}>
-                              <td style={{ padding: '12px' }}>
-                                <code
-                                  style={{
-                                    background: '#f1f3f9',
-                                    padding: '4px 8px',
-                                    borderRadius: '6px',
-                                    fontSize: '13.5px',
-                                    fontWeight: 700,
-                                    color: '#1d2433',
-                                    border: '1px solid #e3e8f2',
-                                  }}
-                                >
-                                  {v.voucherCode}
-                                </code>
-                              </td>
-                              <td style={{ padding: '12px', textAlign: 'center' }}>
-                                <span style={{ background: '#f3f0ff', color: '#6741d9', fontWeight: 800, padding: '3px 8px', borderRadius: '6px' }}>
-                                  -{v.discountPercent}%
-                                </span>
-                              </td>
-                              <td style={{ padding: '12px', textAlign: 'center', fontWeight: 600 }}>
-                                <span style={{ color: v.usageLimit && v.usedCount >= v.usageLimit ? '#e03131' : '#1d2433' }}>
-                                  {v.usedCount}
-                                </span>{' '}
-                                / <span style={{ color: '#8a93a7' }}>{v.usageLimit ?? '∞'}</span>
-                              </td>
-                              <td style={{ padding: '12px', textAlign: 'center' }}>
-                                {v.isDeleted ? (
-                                  <span style={{ color: '#d64545', fontWeight: 600, fontSize: '12px' }}>Đã khóa</span>
-                                ) : v.usageLimit !== null && v.usedCount >= v.usageLimit ? (
-                                  <span style={{ color: '#f59f00', fontWeight: 600, fontSize: '12px' }}>Hết lượt</span>
-                                ) : (
-                                  <span style={{ color: '#168a4f', fontWeight: 600, fontSize: '12px' }}>Khả dụng</span>
-                                )}
-                              </td>
-                              <td style={{ padding: '12px', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                                <button
-                                  type="button"
-                                  onClick={() => handleToggleVoucher(v)}
-                                  style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    padding: '7px 14px',
-                                    borderRadius: '8px',
-                                    fontSize: '12.5px',
-                                    fontWeight: 700,
-                                    cursor: 'pointer',
-                                    border: v.isDeleted ? '1px solid #a7f3d0' : '1px solid #fecdd3',
-                                    background: v.isDeleted ? '#ecfdf5' : '#fff1f2',
-                                    color: v.isDeleted ? '#059669' : '#e11d48',
-                                    boxShadow: v.isDeleted
-                                      ? '0 1px 3px rgba(5, 150, 105, 0.12)'
-                                      : '0 1px 3px rgba(225, 29, 72, 0.12)',
-                                    transition: 'all 0.15s ease',
-                                  }}
-                                  onMouseEnter={(e) => {
-                                    e.currentTarget.style.background = v.isDeleted ? '#d1fae5' : '#ffe4e6';
-                                    e.currentTarget.style.borderColor = v.isDeleted ? '#6ee7b7' : '#fda4af';
-                                    e.currentTarget.style.transform = 'translateY(-1px)';
-                                  }}
-                                  onMouseLeave={(e) => {
-                                    e.currentTarget.style.background = v.isDeleted ? '#ecfdf5' : '#fff1f2';
-                                    e.currentTarget.style.borderColor = v.isDeleted ? '#a7f3d0' : '#fecdd3';
-                                    e.currentTarget.style.transform = 'translateY(0)';
-                                  }}
-                                  title={v.isDeleted ? 'Kích hoạt lại mã voucher này' : 'Tạm khóa / vô hiệu hóa mã này'}
-                                >
-                                  {v.isDeleted ? 'Mở lại' : 'Vô hiệu hóa'}
-                                </button>
-                              </td>
+                      <div style={{ overflowX: 'auto', border: '1px solid #e3e8f2', borderRadius: '10px' }}>
+                        <table className="table" style={{ margin: 0, fontSize: '13px' }}>
+                          <thead>
+                            <tr style={{ background: '#f8f9fc' }}>
+                              <th style={{ padding: '9px 10px' }}>Sản phẩm</th>
+                              <th style={{ padding: '9px 8px', textAlign: 'center' }}>Mức giảm</th>
+                              <th style={{ padding: '9px 10px', textAlign: 'right' }}>Giá bán</th>
+                              <th style={{ width: '54px', padding: '9px 8px', textAlign: 'center' }}>Xóa</th>
                             </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-            </>
-          )}
-          </div>
-        </div>
-      )}
+                          </thead>
+                          <tbody>
+                            {detailData.products.length === 0 ? (
+                              <tr>
+                                <td colSpan={4} style={{ padding: '24px', textAlign: 'center', color: '#8a93a7' }}>
+                                  Chưa có sản phẩm nào trong chương trình này.
+                                </td>
+                              </tr>
+                            ) : (
+                              detailData.products.map((p) => (
+                                <tr key={p.productId}>
+                                  <td style={{ padding: '9px 10px' }}>
+                                    <div style={{ fontWeight: 600, color: '#1d2433' }}>{p.productName}</div>
+                                    <div style={{ fontSize: '11.5px', color: '#8a93a7' }}>
+                                      #{p.productId} · <span style={{ textDecoration: 'line-through' }}>{formatVnd(p.currentPrice)}</span>
+                                    </div>
+                                  </td>
+                                  <td style={{ padding: '9px 8px', textAlign: 'center' }}>
+                                    {renderDiscountBadge(p, 'product')}
+                                  </td>
+                                  <td style={{ padding: '9px 10px', textAlign: 'right', fontWeight: 800, color: '#0ca678', whiteSpace: 'nowrap' }}>
+                                    {formatVnd(p.salePrice)}
+                                  </td>
+                                  <td style={{ padding: '9px 8px', textAlign: 'center' }}>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveProduct(p.productId)}
+                                      style={{
+                                        padding: '4px 9px',
+                                        borderRadius: '6px',
+                                        fontSize: '12px',
+                                        fontWeight: 700,
+                                        border: '1px solid #fca5a5',
+                                        background: '#fef2f2',
+                                        color: '#b91c1c',
+                                        cursor: 'pointer',
+                                      }}
+                                      title="Xóa sản phẩm khỏi chương trình"
+                                    >
+                                      ✕
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
 
-      {/* 6. MODAL THÊM / SỬA CHƯƠNG TRÌNH */}
-      {isModalOpen && (
-        <div className="modal-overlay">
-          <div className="modal" style={{ maxWidth: '520px' }}>
+                  {/* ===== TAB 3: SUBFORM BẬC HÓA ĐƠN (% CÓ TỐI ĐA + TIỀN CỐ ĐỊNH) ===== */}
+                  {activeTab === 'INVOICE' && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                      <div
+                        style={{
+                          background: '#f8f9fc',
+                          padding: '12px',
+                          borderRadius: '10px',
+                          border: '1px solid #e3e8f2',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '10px',
+                        }}
+                      >
+                        <div>
+                          <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475066', marginBottom: '4px' }}>
+                            Mức tổng tiền hóa đơn tối thiểu (VNĐ):
+                          </label>
+                          <input
+                            type="number"
+                            step="50000"
+                            min="0"
+                            value={tierMinAmount}
+                            onChange={(e) => setTierMinAmount(Number(e.target.value))}
+                            style={{ width: '100%', padding: '8px 10px', border: '1px solid #d9deea', borderRadius: '8px', fontSize: '13.5px', fontWeight: 700, background: '#fff' }}
+                          />
+                        </div>
+
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                          <div>
+                            <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475066', marginBottom: '4px' }}>
+                              Kiểu giảm giá:
+                            </label>
+                            <select
+                              value={tierDiscountType}
+                              onChange={(e) => setTierDiscountType(e.target.value as DiscountType)}
+                              style={{ width: '100%', padding: '8px 10px', border: '1px solid #d9deea', borderRadius: '8px', fontSize: '13px', background: '#fff', fontWeight: 600 }}
+                            >
+                              <option value="PERCENT">Theo % (có tối đa)</option>
+                              <option value="FIXED">Theo số tiền (VNĐ)</option>
+                            </select>
+                          </div>
+
+                          {tierDiscountType === 'PERCENT' ? (
+                            <div>
+                              <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475066', marginBottom: '4px' }}>
+                                Phần trăm giảm (%):
+                              </label>
+                              <input
+                                type="number"
+                                min="1"
+                                max="100"
+                                value={tierDiscountPct}
+                                onChange={(e) => setTierDiscountPct(Number(e.target.value))}
+                                style={{ width: '100%', padding: '8px 10px', border: '1px solid #d9deea', borderRadius: '8px', fontSize: '13px', fontWeight: 700 }}
+                              />
+                            </div>
+                          ) : (
+                            <div>
+                              <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475066', marginBottom: '4px' }}>
+                                Số tiền giảm (VNĐ):
+                              </label>
+                              <input
+                                type="number"
+                                min="1000"
+                                step="10000"
+                                value={tierFixedAmount}
+                                onChange={(e) => setTierFixedAmount(Number(e.target.value))}
+                                style={{ width: '100%', padding: '8px 10px', border: '1px solid #d9deea', borderRadius: '8px', fontSize: '13px', fontWeight: 700 }}
+                              />
+                            </div>
+                          )}
+                        </div>
+
+                        {tierDiscountType === 'PERCENT' && (
+                          <div>
+                            <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475066', marginBottom: '4px' }}>
+                              Giảm tối đa (VNĐ — để trống nếu không giới hạn):
+                            </label>
+                            <input
+                              type="number"
+                              min="1000"
+                              step="10000"
+                              placeholder="VD: 100000"
+                              value={tierMaxDiscount}
+                              onChange={(e) => setTierMaxDiscount(e.target.value ? Number(e.target.value) : '')}
+                              style={{ width: '100%', padding: '8px 10px', border: '1px solid #d9deea', borderRadius: '8px', fontSize: '13px', background: '#fff' }}
+                            />
+                          </div>
+                        )}
+
+                        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                          <button
+                            type="button"
+                            onClick={handleAddTier}
+                            className="btn btn--primary"
+                            style={{ padding: '8px 14px', borderRadius: '8px', background: '#d9480f', fontSize: '13px', fontWeight: 700 }}
+                          >
+                            + Thêm bậc hóa đơn
+                          </button>
+                        </div>
+                      </div>
+
+                      <div style={{ overflowX: 'auto', border: '1px solid #e3e8f2', borderRadius: '10px' }}>
+                        <table className="table" style={{ margin: 0, fontSize: '13px' }}>
+                          <thead>
+                            <tr style={{ background: '#f8f9fc' }}>
+                              <th style={{ padding: '9px 10px' }}>Điều kiện đơn hàng</th>
+                              <th style={{ padding: '9px 8px', textAlign: 'center' }}>Mức giảm</th>
+                              <th style={{ width: '54px', padding: '9px 8px', textAlign: 'center' }}>Xóa</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {detailData.tiers.length === 0 ? (
+                              <tr>
+                                <td colSpan={3} style={{ padding: '24px', textAlign: 'center', color: '#8a93a7' }}>
+                                  Chưa có bậc giảm giá hóa đơn nào.
+                                </td>
+                              </tr>
+                            ) : (
+                              detailData.tiers.map((t) => (
+                                <tr key={t.minInvoiceAmount}>
+                                  <td style={{ padding: '10px', fontWeight: 600 }}>
+                                    Đơn từ <span style={{ color: '#d9480f' }}>{formatVnd(t.minInvoiceAmount)}</span>
+                                  </td>
+                                  <td style={{ padding: '10px 8px', textAlign: 'center' }}>
+                                    {renderDiscountBadge(t, 'invoice')}
+                                  </td>
+                                  <td style={{ padding: '10px 8px', textAlign: 'center' }}>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveTier(t.minInvoiceAmount)}
+                                      style={{
+                                        padding: '4px 9px',
+                                        borderRadius: '6px',
+                                        fontSize: '12px',
+                                        fontWeight: 700,
+                                        border: '1px solid #fca5a5',
+                                        background: '#fef2f2',
+                                        color: '#b91c1c',
+                                        cursor: 'pointer',
+                                      }}
+                                      title="Xóa bậc hóa đơn"
+                                    >
+                                      ✕
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* ===== TAB 4: SUBFORM VOUCHER (HỆ THỐNG TỰ RANDOM HOÀN TOÀN · NHIỀU TK DÙNG CHUNG · MỖI TK 1 LẦN) ===== */}
+                  {activeTab === 'VOUCHER' && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                      {/* Form tạo voucher (hệ thống tự sinh mã random) */}
+                      <div
+                        style={{
+                          background: '#f8f9fc',
+                          padding: '12px',
+                          borderRadius: '10px',
+                          border: '1px solid #e3e8f2',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '10px',
+                        }}
+                      >
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                          <div>
+                            <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475066', marginBottom: '4px' }}>
+                              Kiểu giảm giá:
+                            </label>
+                            <select
+                              value={singleDiscountType}
+                              onChange={(e) => setSingleDiscountType(e.target.value as DiscountType)}
+                              style={{ width: '100%', padding: '8px 10px', border: '1px solid #d9deea', borderRadius: '8px', fontSize: '13px', background: '#fff', fontWeight: 600 }}
+                            >
+                              <option value="PERCENT">Theo % (có tối đa)</option>
+                              <option value="FIXED">Theo số tiền (VNĐ)</option>
+                            </select>
+                          </div>
+
+                          {singleDiscountType === 'PERCENT' ? (
+                            <div>
+                              <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475066', marginBottom: '4px' }}>
+                                Phần trăm giảm (%):
+                              </label>
+                              <input
+                                type="number"
+                                min="1"
+                                max="100"
+                                value={singleVoucherPct}
+                                onChange={(e) => setSingleVoucherPct(Number(e.target.value))}
+                                style={{ width: '100%', padding: '8px 10px', border: '1px solid #d9deea', borderRadius: '8px', fontSize: '13px', fontWeight: 700 }}
+                              />
+                            </div>
+                          ) : (
+                            <div>
+                              <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475066', marginBottom: '4px' }}>
+                                Số tiền giảm cố định (VNĐ):
+                              </label>
+                              <input
+                                type="number"
+                                min="1000"
+                                step="10000"
+                                value={singleFixedAmount}
+                                onChange={(e) => setSingleFixedAmount(Number(e.target.value))}
+                                style={{ width: '100%', padding: '8px 10px', border: '1px solid #d9deea', borderRadius: '8px', fontSize: '13px', fontWeight: 700 }}
+                              />
+                            </div>
+                          )}
+                        </div>
+
+                        {singleDiscountType === 'PERCENT' && (
+                          <div>
+                            <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475066', marginBottom: '4px' }}>
+                              Giảm tối đa (VNĐ — để trống nếu không giới hạn):
+                            </label>
+                            <input
+                              type="number"
+                              min="1000"
+                              step="10000"
+                              placeholder="VD: 100000"
+                              value={singleMaxDiscount}
+                              onChange={(e) => setSingleMaxDiscount(e.target.value ? Number(e.target.value) : '')}
+                              style={{ width: '100%', padding: '8px 10px', border: '1px solid #d9deea', borderRadius: '8px', fontSize: '13px', background: '#fff' }}
+                            />
+                          </div>
+                        )}
+
+                        <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-end' }}>
+                          <div style={{ flex: 1 }}>
+                            <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475066', marginBottom: '4px' }}>
+                              Tổng lượt dùng toàn shop (mỗi TK 1 lần):
+                            </label>
+                            <input
+                              type="number"
+                              min="1"
+                              placeholder="Để trống = không giới hạn"
+                              value={singleVoucherLimit}
+                              onChange={(e) => setSingleVoucherLimit(e.target.value ? Number(e.target.value) : '')}
+                              style={{ width: '100%', padding: '8px 10px', border: '1px solid #d9deea', borderRadius: '8px', fontSize: '13px', background: '#fff' }}
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleCreateSingleVoucher}
+                            className="btn btn--primary"
+                            style={{ padding: '8px 14px', borderRadius: '8px', background: '#6741d9', fontSize: '13px', fontWeight: 700, whiteSpace: 'nowrap' }}
+                          >
+                            + Tạo voucher tự động
+                          </button>
+                        </div>
+                      </div>
+
+                      {lastCreatedVoucherCode && (
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: '8px',
+                            background: '#e3f7ec',
+                            border: '1px solid #a7f3d0',
+                            padding: '8px 12px',
+                            borderRadius: '8px',
+                            color: '#168a4f',
+                            fontSize: '12.5px',
+                          }}
+                        >
+                          <div>
+                            Mã mới:{' '}
+                            <code style={{ background: '#fff', padding: '2px 7px', borderRadius: '5px', fontWeight: 800, color: '#1d2433' }}>
+                              {lastCreatedVoucherCode}
+                            </code>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard.writeText(lastCreatedVoucherCode);
+                              alert(`Đã sao chép mã ${lastCreatedVoucherCode}`);
+                            }}
+                            style={{
+                              padding: '4px 10px',
+                              borderRadius: '6px',
+                              border: '1px solid #168a4f',
+                              background: '#fff',
+                              color: '#168a4f',
+                              fontWeight: 700,
+                              fontSize: '11.5px',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            Copy
+                          </button>
+                        </div>
+                      )}
+
+                      <div style={{ overflowX: 'auto', border: '1px solid #e3e8f2', borderRadius: '10px' }}>
+                        <table className="table" style={{ margin: 0, fontSize: '12.5px' }}>
+                          <thead>
+                            <tr style={{ background: '#f8f9fc' }}>
+                              <th style={{ padding: '9px 10px' }}>Mã Voucher</th>
+                              <th style={{ padding: '9px 8px', textAlign: 'center' }}>Mức giảm</th>
+                              <th style={{ padding: '9px 8px', textAlign: 'center' }}>Lượt / TT</th>
+                              <th style={{ width: '54px', padding: '9px 8px', textAlign: 'center' }}>Xóa</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {(detailData.vouchers?.items || []).length === 0 ? (
+                              <tr>
+                                <td colSpan={4} style={{ padding: '24px', textAlign: 'center', color: '#8a93a7' }}>
+                                  Chưa có mã voucher nào.
+                                </td>
+                              </tr>
+                            ) : (
+                              detailData.vouchers.items.map((v) => (
+                                <tr key={v.voucherCode}>
+                                  <td style={{ padding: '9px 10px' }}>
+                                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                                      <code
+                                        style={{
+                                          background: '#f1f3f9',
+                                          padding: '3px 7px',
+                                          borderRadius: '5px',
+                                          fontSize: '12px',
+                                          fontWeight: 700,
+                                          color: '#1d2433',
+                                          border: '1px solid #e3e8f2',
+                                        }}
+                                      >
+                                        {v.voucherCode}
+                                      </code>
+                                      <button
+                                        type="button"
+                                        onClick={() => navigator.clipboard.writeText(v.voucherCode)}
+                                        title="Sao chép mã"
+                                        style={{
+                                          padding: '2px 6px',
+                                          borderRadius: '5px',
+                                          border: '1px solid #d9deea',
+                                          background: '#fff',
+                                          color: '#475066',
+                                          fontSize: '11px',
+                                          fontWeight: 600,
+                                          cursor: 'pointer',
+                                        }}
+                                      >
+                                        Copy
+                                      </button>
+                                    </div>
+                                  </td>
+                                  <td style={{ padding: '9px 8px', textAlign: 'center' }}>
+                                    {renderDiscountBadge(v, 'voucher')}
+                                  </td>
+                                  <td style={{ padding: '9px 8px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                    <div style={{ fontWeight: 700 }}>
+                                      {v.usedCount} / <span style={{ color: '#8a93a7' }}>{v.usageLimit ?? '∞'}</span>
+                                    </div>
+                                    <div style={{ fontSize: '11px', fontWeight: 600 }}>
+                                      {v.usageLimit !== null && v.usedCount >= v.usageLimit ? (
+                                        <span style={{ color: '#f59f00' }}>Hết lượt</span>
+                                      ) : (
+                                        <span style={{ color: '#168a4f' }}>Khả dụng</span>
+                                      )}
+                                    </div>
+                                  </td>
+                                  <td style={{ padding: '9px 8px', textAlign: 'center' }}>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveVoucher(v)}
+                                      style={{
+                                        padding: '4px 9px',
+                                        borderRadius: '6px',
+                                        fontSize: '12px',
+                                        fontWeight: 700,
+                                        border: '1px solid #fca5a5',
+                                        background: '#fef2f2',
+                                        color: '#b91c1c',
+                                        cursor: 'pointer',
+                                      }}
+                                      title="Xóa mã voucher khỏi chương trình"
+                                    >
+                                      ✕
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </aside>
+        )}
+      </div>
+
+      {/* 5. MODAL TẠO CHƯƠNG TRÌNH KHUYẾN MÃI MỚI */}
+      {isCreateModalOpen && (
+        <div className="modal-overlay" onClick={() => setIsCreateModalOpen(false)}>
+          <div className="modal" style={{ maxWidth: '500px' }} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
               <h2 className="modal__title" style={{ margin: 0 }}>
-                {editingPromo ? 'Chỉnh sửa chương trình' : 'Tạo chương trình khuyến mãi mới'}
+                Tạo chương trình khuyến mãi mới
               </h2>
               <button
                 type="button"
-                onClick={() => setIsModalOpen(false)}
+                onClick={() => setIsCreateModalOpen(false)}
                 style={{ background: 'none', border: 0, fontSize: '18px', cursor: 'pointer', color: '#8a93a7' }}
               >
                 ✕
               </button>
             </div>
 
-            <form onSubmit={handleSavePromo} className="form">
+            <form onSubmit={handleCreatePromo} className="form">
               <div className="field">
                 <label>Tên chương trình khuyến mãi:</label>
                 <input
                   type="text"
                   required
-                  placeholder="Ví dụ: Giảm giá mùa hè 2026"
-                  value={formData.promotionName}
-                  onChange={(e) => setFormData({ ...formData, promotionName: e.target.value })}
+                  placeholder="Ví dụ: Khuyến mãi Tết 2026"
+                  value={createForm.promotionName}
+                  onChange={(e) => setCreateForm({ ...createForm, promotionName: e.target.value })}
                 />
               </div>
-
-              {!editingPromo && (
-                <div className="field">
-                  <label>Loại hình khuyến mãi:</label>
-                  <select
-                    value={formData.promoType}
-                    onChange={(e) => setFormData({ ...formData, promoType: e.target.value as PromoType })}
-                    style={{
-                      padding: '10px 12px',
-                      border: '1px solid #d9deea',
-                      borderRadius: '8px',
-                      fontSize: '14px',
-                      background: '#fff',
-                    }}
-                  >
-                    <option value="PRODUCT">Khuyến mãi theo từng sản phẩm (PRODUCT)</option>
-                    <option value="INVOICE">Khuyến mãi theo bậc hóa đơn (INVOICE)</option>
-                    <option value="VOUCHER">Mã giảm giá Voucher (VOUCHER)</option>
-                  </select>
-                </div>
-              )}
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                 <div className="field">
@@ -1716,8 +2338,8 @@ export default function AdminPromotionsPage() {
                   <input
                     type="date"
                     required
-                    value={formData.startDate}
-                    onChange={(e) => setFormData({ ...formData, startDate: e.target.value })}
+                    value={createForm.startDate}
+                    onChange={(e) => setCreateForm({ ...createForm, startDate: e.target.value })}
                   />
                 </div>
                 <div className="field">
@@ -1725,8 +2347,8 @@ export default function AdminPromotionsPage() {
                   <input
                     type="date"
                     required
-                    value={formData.endDate}
-                    onChange={(e) => setFormData({ ...formData, endDate: e.target.value })}
+                    value={createForm.endDate}
+                    onChange={(e) => setCreateForm({ ...createForm, endDate: e.target.value })}
                   />
                 </div>
               </div>
@@ -1734,22 +2356,26 @@ export default function AdminPromotionsPage() {
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: '4px 0' }}>
                 <input
                   type="checkbox"
-                  id="activeCheck"
-                  checked={formData.isActive}
-                  onChange={(e) => setFormData({ ...formData, isActive: e.target.checked })}
+                  id="activeCreateCheck"
+                  checked={createForm.isActive}
+                  onChange={(e) => setCreateForm({ ...createForm, isActive: e.target.checked })}
                   style={{ width: '16px', height: '16px', accentColor: '#3b5bdb' }}
                 />
-                <label htmlFor="activeCheck" style={{ fontSize: '14px', fontWeight: 600, cursor: 'pointer' }}>
+                <label htmlFor="activeCreateCheck" style={{ fontSize: '14px', fontWeight: 600, cursor: 'pointer' }}>
                   Kích hoạt chương trình ngay
                 </label>
               </div>
 
+              <p style={{ margin: '4px 0', fontSize: '12.5px', color: '#6b7488' }}>
+                Sau khi tạo, bảng chi tiết (Main–Subform) sẽ mở ngay bên phải để bạn thêm giảm giá sản phẩm, bậc hóa đơn và voucher.
+              </p>
+
               <div className="form__actions" style={{ marginTop: '14px' }}>
-                <button type="button" onClick={() => setIsModalOpen(false)} className="btn btn--ghost">
+                <button type="button" onClick={() => setIsCreateModalOpen(false)} className="btn btn--ghost">
                   Hủy
                 </button>
                 <button type="submit" className="btn btn--primary">
-                  {editingPromo ? 'Lưu thay đổi' : 'Tạo chương trình'}
+                  Tạo &amp; Mở chi tiết
                 </button>
               </div>
             </form>

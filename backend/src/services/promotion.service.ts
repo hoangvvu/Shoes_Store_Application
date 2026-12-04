@@ -4,6 +4,7 @@ import { AppError } from '../errors/AppError';
 import { orderPromotionRepository } from '../repositories/orderPromotion.repository';
 import {
   promotionRepository,
+  type PromoType,
   type PromotionProductItem,
   type PromotionRow,
   type PromotionTierItem,
@@ -11,13 +12,16 @@ import {
 } from '../repositories/promotion.repository';
 import type { AuthUser } from '../types/express';
 import { notificationService } from './notification.service';
+import type { DiscountType, VoucherDiscountType } from '../types/orderPromotion.types';
+import { calculateVoucherDiscountAmount, formatVoucherAppliedMessage } from './pricing.service';
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
-function generateRandomCode(length = 8, prefix = ''): string {
+function generateRandomCode(length = 10, prefix = ''): string {
   const bytes = crypto.randomBytes(length);
   const randomStr = Array.from(bytes, (b) => ALPHABET[b % ALPHABET.length]).join('');
-  return (prefix ? prefix.toUpperCase() + randomStr : randomStr).slice(0, 30);
+  const cleanPrefix = prefix.trim().toUpperCase();
+  return (cleanPrefix ? `${cleanPrefix}-${randomStr}` : randomStr).slice(0, 30);
 }
 
 export const promotionService = {
@@ -40,38 +44,36 @@ export const promotionService = {
     return { ...res, page, size };
   },
 
+  /** Main–Subform: luôn trả về chương trình kèm đầy đủ cả 3 subform (Sản phẩm, Bậc hóa đơn, Voucher). */
   async getPromotionDetail(id: number): Promise<{
     promotion: PromotionRow;
-    products?: PromotionProductItem[];
-    tiers?: PromotionTierItem[];
-    vouchers?: { items: PromotionVoucherItem[]; total: number };
+    products: PromotionProductItem[];
+    tiers: PromotionTierItem[];
+    vouchers: { items: PromotionVoucherItem[]; total: number };
   }> {
     const promotion = await promotionRepository.findById(id);
     if (!promotion) throw AppError.notFound('Chương trình khuyến mãi không tồn tại hoặc đã bị xóa');
 
-    let products: PromotionProductItem[] | undefined;
-    let tiers: PromotionTierItem[] | undefined;
-    let vouchers: { items: PromotionVoucherItem[]; total: number } | undefined;
-
-    if (promotion.promoType === 'PRODUCT') {
-      products = await promotionRepository.getProducts(id);
-    } else if (promotion.promoType === 'INVOICE') {
-      tiers = await promotionRepository.getTiers(id);
-    } else if (promotion.promoType === 'VOUCHER') {
-      vouchers = await promotionRepository.getVouchers(id, { size: 100 });
-    }
+    const [products, tiers, vouchers] = await Promise.all([
+      promotionRepository.getProducts(id),
+      promotionRepository.getTiers(id),
+      promotionRepository.getVouchers(id, { size: 100 }),
+    ]);
 
     return { promotion, products, tiers, vouchers };
   },
 
   async createPromotion(data: {
     promotionName: string;
-    promoType: 'PRODUCT' | 'INVOICE' | 'VOUCHER';
+    promoType?: PromoType;
     startDate: string;
     endDate: string;
     isActive?: boolean;
   }): Promise<PromotionRow> {
-    const id = await promotionRepository.create(data);
+    const id = await promotionRepository.create({
+      ...data,
+      promoType: data.promoType ?? 'ALL',
+    });
     const created = await promotionRepository.findById(id);
     if (!created) throw new AppError(500, 'CREATE_PROMOTION_FAILED', 'Không thể tạo chương trình khuyến mãi');
     return created;
@@ -112,13 +114,16 @@ export const promotionService = {
 
   async syncProducts(
     promoId: number,
-    products: { productId: number; discountPercent: number }[],
+    products: {
+      productId: number;
+      discountType?: DiscountType;
+      discountPercent?: number;
+      discountAmount?: number | null;
+      maxDiscountAmount?: number | null;
+    }[],
   ): Promise<PromotionProductItem[]> {
     const promo = await promotionRepository.findById(promoId);
     if (!promo) throw AppError.notFound('Chương trình khuyến mãi không tồn tại');
-    if (promo.promoType !== 'PRODUCT') {
-      throw AppError.badRequest('Chỉ chương trình loại PRODUCT mới có thể gán danh sách sản phẩm');
-    }
 
     await withTransaction(async (exec: Executor) => {
       await promotionRepository.syncProducts(promoId, products, exec);
@@ -129,13 +134,16 @@ export const promotionService = {
 
   async syncTiers(
     promoId: number,
-    tiers: { minInvoiceAmount: number; discountPercent: number }[],
+    tiers: {
+      minInvoiceAmount: number;
+      discountType?: DiscountType;
+      discountPercent?: number;
+      discountAmount?: number | null;
+      maxDiscountAmount?: number | null;
+    }[],
   ): Promise<PromotionTierItem[]> {
     const promo = await promotionRepository.findById(promoId);
     if (!promo) throw AppError.notFound('Chương trình khuyến mãi không tồn tại');
-    if (promo.promoType !== 'INVOICE') {
-      throw AppError.badRequest('Chỉ chương trình loại INVOICE mới có thể thiết lập bậc hóa đơn');
-    }
 
     await withTransaction(async (exec: Executor) => {
       await promotionRepository.syncTiers(promoId, tiers, exec);
@@ -150,39 +158,53 @@ export const promotionService = {
   ): Promise<{ items: PromotionVoucherItem[]; total: number }> {
     const promo = await promotionRepository.findById(promoId);
     if (!promo) throw AppError.notFound('Chương trình khuyến mãi không tồn tại');
-    if (promo.promoType !== 'VOUCHER') {
-      throw AppError.badRequest('Chương trình này không phải loại VOUCHER');
-    }
     return promotionRepository.getVouchers(promoId, params);
   },
 
+  /** Hệ thống luôn tự sinh mã voucher ngẫu nhiên hoàn toàn (crypto, không nhận mã/tiền tố tay) để chống dò mã. */
   async createVoucher(
     promoId: number,
-    data: { voucherCode: string; discountPercent: number; usageLimit?: number | null },
-  ): Promise<void> {
+    data: {
+      codeLength?: number;
+      discountType?: VoucherDiscountType;
+      discountPercent?: number;
+      discountAmount?: number | null;
+      maxDiscountAmount?: number | null;
+      usageLimit?: number | null;
+    },
+  ): Promise<{ voucherCode: string }> {
     const promo = await promotionRepository.findById(promoId);
     if (!promo) throw AppError.notFound('Chương trình khuyến mãi không tồn tại');
-    if (promo.promoType !== 'VOUCHER') {
-      throw AppError.badRequest('Chỉ chương trình loại VOUCHER mới có thể tạo mã giảm giá');
+
+    const length = data.codeLength ?? 10;
+
+    for (let retries = 0; retries < 10; retries++) {
+      const code = generateRandomCode(length, '');
+      const exists = await promotionRepository.checkVoucherExists(code);
+      if (!exists) {
+        await promotionRepository.createVoucher(promoId, {
+          ...data,
+          voucherCode: code,
+        });
+        return { voucherCode: code };
+      }
     }
 
-    const code = data.voucherCode.trim().toUpperCase();
-    const exists = await promotionRepository.checkVoucherExists(code);
-    if (exists) {
-      throw AppError.conflict(`Mã voucher '${code}' đã tồn tại trong hệ thống`);
-    }
-
-    await promotionRepository.createVoucher(promoId, {
-      ...data,
-      voucherCode: code,
-    });
+    throw new AppError(
+      500,
+      'GENERATE_VOUCHER_COLLISION',
+      'Không thể sinh mã voucher ngẫu nhiên duy nhất, vui lòng thử lại',
+    );
   },
 
   async generateBatchVouchers(
     promoId: number,
     options: {
       count: number;
-      discountPercent: number;
+      discountType?: VoucherDiscountType;
+      discountPercent?: number;
+      discountAmount?: number | null;
+      maxDiscountAmount?: number | null;
       usageLimit?: number | null;
       prefix?: string;
       codeLength?: number;
@@ -190,11 +212,8 @@ export const promotionService = {
   ): Promise<{ generatedCount: number; codes: string[] }> {
     const promo = await promotionRepository.findById(promoId);
     if (!promo) throw AppError.notFound('Chương trình khuyến mãi không tồn tại');
-    if (promo.promoType !== 'VOUCHER') {
-      throw AppError.badRequest('Chỉ chương trình loại VOUCHER mới có thể sinh voucher hàng loạt');
-    }
 
-    const length = options.codeLength ?? 8;
+    const length = options.codeLength ?? 10;
     const prefix = options.prefix ?? '';
     const generatedCodes: string[] = [];
 
@@ -213,7 +232,10 @@ export const promotionService = {
                 promoId,
                 {
                   voucherCode: code,
-                  discountPercent: options.discountPercent,
+                  discountType: options.discountType ?? 'PERCENT',
+                  discountPercent: options.discountPercent ?? 0,
+                  discountAmount: options.discountAmount ?? null,
+                  maxDiscountAmount: options.maxDiscountAmount ?? null,
                   usageLimit: options.usageLimit ?? null,
                 },
                 exec,
@@ -314,10 +336,13 @@ export const promotionService = {
   async validateVoucher(
     code: string,
     totalAmount = 0,
+    customerId?: number | null,
   ): Promise<{
     valid: boolean;
     voucherCode: string;
+    discountType: VoucherDiscountType;
     discountPercent: number;
+    maxDiscountAmount: number | null;
     discountAmount: number;
     finalAmount: number;
     message: string;
@@ -333,16 +358,25 @@ export const promotionService = {
       throw AppError.badRequest('Mã voucher này đã hết lượt sử dụng', 'VOUCHER_EXHAUSTED');
     }
 
-    const discountAmount = Math.round((totalAmount * voucher.percent) / 100);
+    if (customerId && (await orderPromotionRepository.hasCustomerUsedVoucher(customerId, voucher.voucherCode))) {
+      throw AppError.badRequest(
+        'Bạn đã sử dụng mã voucher này rồi (mỗi tài khoản chỉ được dùng 1 lần)',
+        'VOUCHER_ALREADY_USED',
+      );
+    }
+
+    const discountAmount = calculateVoucherDiscountAmount(totalAmount, voucher);
     const finalAmount = Math.max(0, totalAmount - discountAmount);
 
     return {
       valid: true,
       voucherCode: cleanCode,
+      discountType: voucher.discountType,
       discountPercent: voucher.percent,
+      maxDiscountAmount: voucher.maxDiscountAmount,
       discountAmount,
       finalAmount,
-      message: `Áp dụng thành công! Giảm ${voucher.percent}%`,
+      message: formatVoucherAppliedMessage(voucher, discountAmount),
     };
   },
 };

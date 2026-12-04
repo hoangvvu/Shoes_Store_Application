@@ -50,7 +50,7 @@ export interface OrderPreview {
   invoiceDiscountSource: 'VOUCHER' | 'TIER' | null;
   discountAmount: number;
   amountPayable: number;
-  voucher: { code: string; status: 'OK' | 'NOT_FOUND' | 'EXHAUSTED' | 'NOT_APPLIED' | 'NONE'; message: string } | null;
+  voucher: { code: string; status: 'OK' | 'NOT_FOUND' | 'EXHAUSTED' | 'ALREADY_USED' | 'NOT_APPLIED' | 'NONE'; message: string } | null;
   issues: { variantId: number; productName: string; availability: string; message: string }[];
   canPlaceOrder: boolean;
 }
