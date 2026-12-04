@@ -1,7 +1,10 @@
 import ExcelJS from 'exceljs';
+import { AppError } from '../errors/AppError';
 import { reportRepository } from '../repositories/report.repository';
+import type { FinancialFilterMode } from '../types/report.types';
 import type {
   DateRangeQuery,
+  FinancialMatrixQuery,
   LocationReportQuery,
   RevenueQuery,
   StockReportQuery,
@@ -56,8 +59,8 @@ export const reportService = {
     return reportRepository.getLocationReport(q.from, q.to, q.limit);
   },
 
-  async getFinancialMatrix(year: number) {
-    return reportRepository.getFinancialMatrix(year);
+  async getFinancialMatrix(q: number | FinancialMatrixQuery) {
+    return reportRepository.getFinancialMatrix(q);
   },
 
   async getEmployeeSalesMatrix(year: number) {
@@ -225,17 +228,31 @@ export const reportService = {
       }
 
       case 'financial-matrix': {
-        const data = await this.getFinancialMatrix(year);
+        const data = await this.getFinancialMatrix({
+          mode: (queryParams.mode as FinancialFilterMode) || 'year',
+          year,
+          quarter: queryParams.quarter ? Number(queryParams.quarter) : undefined,
+          month: queryParams.month ? Number(queryParams.month) : undefined,
+          from: from || undefined,
+          to: to || undefined,
+        });
         const sheet = workbook.addWorksheet(`Tài chính ${year}`);
         sheet.columns = [
-          { header: `Năm ${year}`, key: 'label', width: 20 },
-          { header: 'Quý 1 (VNĐ)', key: 'q1', width: 20 },
-          { header: 'Quý 2 (VNĐ)', key: 'q2', width: 20 },
-          { header: 'Quý 3 (VNĐ)', key: 'q3', width: 20 },
-          { header: 'Quý 4 (VNĐ)', key: 'q4', width: 20 },
+          { header: data.periodTitle, key: 'label', width: 22 },
+          ...data.columns.map((col, idx) => ({
+            header: `${col} (VNĐ)`,
+            key: `c_${idx}`,
+            width: 20,
+          })),
           { header: 'Tổng cộng (VNĐ)', key: 'total', width: 22 },
         ];
-        data.rows.forEach((r) => sheet.addRow(r));
+        data.rows.forEach((r) => {
+          const rowObj: Record<string, string | number> = { label: r.label, total: r.total };
+          data.columns.forEach((_, idx) => {
+            rowObj[`c_${idx}`] = r.values[idx] ?? 0;
+          });
+          sheet.addRow(rowObj);
+        });
         break;
       }
 
@@ -299,7 +316,7 @@ export const reportService = {
       }
 
       default:
-        throw new Error(`Loại báo cáo không hỗ trợ: ${key}`);
+        throw AppError.badRequest(`Loại báo cáo không hỗ trợ: ${key}`);
     }
 
     // Format all header rows

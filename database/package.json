@@ -4,8 +4,11 @@
   "version": "1.0.0",
   "scripts": {
     "migrate": "node migrate.js",
-    "seed": "node seed.js",
-    "setup": "node migrate.js && node seed.js"
+    "seed": "node seed.js && node seed_reports_3years.js",
+    "seed:base": "node seed.js",
+    "seed:reports": "node seed_reports_3years.js",
+    "seed_reports_3years": "node seed_reports_3years.js",
+    "setup": "node migrate.js && node seed.js && node seed_reports_3years.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

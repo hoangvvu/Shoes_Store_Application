@@ -14,7 +14,7 @@ import { OrderActionModal } from './OrderActionModal';
 import { OrderStatusBadge } from './OrderStatusBadge';
 import { RecipientCard } from './RecipientCard';
 
-type Action = 'confirm' | 'ship' | 'deliver' | 'cancel' | 'edit' | null;
+type Action = 'confirm' | 'deliver' | 'cancel' | 'edit' | null;
 
 interface Props {
   basePath: string;
@@ -128,8 +128,7 @@ export function OrderDetailView({ basePath, canDelete }: Props) {
           <>
             <Link to={basePath} className="btn btn--ghost">Danh sách</Link>
             {s === 'PENDING' && <button className="btn btn--primary" onClick={() => setAction('confirm')}>Xác nhận đơn</button>}
-            {s === 'CONFIRMED' && <button className="btn btn--primary" onClick={() => setAction('ship')}>Bàn giao vận chuyển</button>}
-            {s === 'SHIPPING' && <button className="btn btn--primary" onClick={() => setAction('deliver')}>Xác nhận đã giao</button>}
+            {(s === 'CONFIRMED' || s === 'SHIPPING') && <button className="btn btn--primary" onClick={() => setAction('deliver')}>Xác nhận đã giao</button>}
             {order.canEdit && <button className="btn btn--ghost" onClick={() => setAction('edit')}>Sửa sản phẩm</button>}
             {order.canCancel && <button className="btn btn--danger" onClick={() => setAction('cancel')}>Hủy đơn</button>}
             <button className="btn btn--ghost" onClick={() => print('invoice')}>In hóa đơn</button>
@@ -272,10 +271,6 @@ export function OrderDetailView({ basePath, canDelete }: Props) {
       {action === 'confirm' && (
         <OrderActionModal title="Xác nhận đơn hàng" label="Ghi chú (không bắt buộc)" submitText="Xác nhận" onClose={() => setAction(null)}
           onSubmit={async (t) => { await orderService.confirm(orderId, t || undefined); done(); }} />
-      )}
-      {action === 'ship' && (
-        <OrderActionModal title="Bàn giao vận chuyển" label="Ghi chú (mã vận đơn, đơn vị vận chuyển…)" submitText="Bàn giao" onClose={() => setAction(null)}
-          onSubmit={async (t) => { await orderService.ship(orderId, t || undefined); done(); }} />
       )}
       {action === 'deliver' && (
         <OrderActionModal title="Xác nhận đã giao" label="Ghi chú (không bắt buộc)" submitText="Đã giao" onClose={() => setAction(null)}

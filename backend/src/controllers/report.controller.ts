@@ -2,12 +2,12 @@ import type { Request, Response } from 'express';
 import { reportService } from '../services/report.service';
 import type {
   DateRangeQuery,
+  FinancialMatrixQuery,
   LocationReportQuery,
   RevenueQuery,
   StockReportQuery,
   TopCustomersQuery,
   TopProductsQuery,
-  YearQuery,
 } from '../validators/report.validator';
 
 async function sendExcelOrJson<T>(
@@ -82,9 +82,8 @@ export const reportController = {
   },
 
   async financialMatrix(req: Request, res: Response) {
-    const year = Number(req.query.year) || new Date().getFullYear();
     await sendExcelOrJson(req, res, 'financial-matrix', () =>
-      reportService.getFinancialMatrix(year),
+      reportService.getFinancialMatrix(req.query as unknown as FinancialMatrixQuery),
     );
   },
 

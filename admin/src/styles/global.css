@@ -453,6 +453,234 @@ h3 { margin: 0 0 12px; font-size: 16px; }
 .banner-form-error { padding: 10px 14px; background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; color: #dc2626; font-size: 13px; font-weight: 600; }
 
 
+/* ===== Bố cục Báo cáo 2 cột: Bảng thống kê + Biểu đồ minh họa bên cạnh ===== */
+.report-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.42fr) minmax(330px, 0.92fr);
+  gap: 20px;
+  align-items: start;
+}
+@media (max-width: 1180px) {
+  .report-split {
+    grid-template-columns: 1fr;
+  }
+}
+.report-panel {
+  border: 1px solid #e3e8f2;
+  border-radius: 12px;
+  padding: 16px;
+  background: #fff;
+}
+.report-panel--chart {
+  background: #fafbfe;
+  position: sticky;
+  top: 84px;
+}
+.report-panel__title {
+  margin: 0 0 4px;
+  font-size: 15.5px;
+  font-weight: 700;
+  color: #0f172a;
+}
+.report-panel__sub {
+  margin: 0 0 14px;
+  font-size: 12.5px;
+  color: #64748b;
+}
+.table--compact {
+  font-size: 13.5px;
+}
+.table--compact th {
+  padding: 9px 8px;
+  font-size: 12.5px;
+}
+.table--compact td {
+  padding: 9px 8px;
+}
+.table--compact td.num {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin-bottom: 14px;
+  font-size: 12.5px;
+  color: #334155;
+}
+.chart-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+.chart-legend__dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  display: inline-block;
+}
+.hbar-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.hbar-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.hbar-row__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12.5px;
+}
+.hbar-row__label {
+  font-weight: 600;
+  color: #1e293b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hbar-row__val {
+  font-weight: 700;
+  color: #0f172a;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.hbar-track {
+  display: flex;
+  height: 12px;
+  width: 100%;
+  background: #e2e8f0;
+  border-radius: 999px;
+  overflow: hidden;
+}
+.hbar-seg {
+  height: 100%;
+  transition: width 0.3s ease;
+}
+
+.vchart-wrap {
+  position: relative;
+  display: flex;
+  gap: 8px;
+  padding-top: 8px;
+}
+.vchart-yaxis {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 210px;
+  padding-bottom: 24px;
+  font-size: 10.5px;
+  color: #64748b;
+  text-align: right;
+  min-width: 48px;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+.vchart-plot {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+}
+.vchart-grid {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 186px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  pointer-events: none;
+}
+.vchart-grid__line {
+  width: 100%;
+  border-top: 1px dashed #cbd5e1;
+}
+.vchart-cols {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  height: 210px;
+  padding: 0 6px;
+}
+.vchart-col {
+  flex: 1 0 34px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  height: 100%;
+}
+.vchart-col__val {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #1e293b;
+  white-space: nowrap;
+  margin-bottom: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.vchart-col__stack {
+  width: 24px;
+  display: flex;
+  flex-direction: column-reverse;
+  border-radius: 5px 5px 0 0;
+  overflow: hidden;
+  transition: height 0.3s ease;
+}
+.vchart-col__seg {
+  width: 100%;
+}
+.vchart-col__label {
+  height: 24px;
+  line-height: 24px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #475569;
+  white-space: nowrap;
+}
+.vchart-keylist {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 12px;
+  padding-top: 10px;
+  border-top: 1px solid #e2e8f0;
+}
+@media (max-width: 600px) {
+  .vchart-keylist {
+    grid-template-columns: 1fr;
+  }
+}
+.vchart-keyitem {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 11.5px;
+  color: #334155;
+}
+.vchart-keyitem__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vchart-keyitem__val {
+  font-weight: 700;
+  color: #0f172a;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
 /* ==========================================================================
    PRINT STYLES (In ấn báo cáo & Xuất PDF)
    ========================================================================== */

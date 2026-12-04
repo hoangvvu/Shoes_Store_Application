@@ -9,13 +9,13 @@ import type {
   EmployeeSalesRow,
   ReturnRateRow,
   LocationReportRow,
+  FinancialFilterMode,
   FinancialMatrixReport,
   EmployeeMatrixRow,
   CustomerMatrixReport,
   ProductMatrixRow,
 } from '../types/report.types';
 
-/** Giữ re-export để các file cũ import kiểu từ repository vẫn chạy; có thể bỏ sau khi đổi import. */
 export type {
   RevenuePointRow,
   TopProductRow,
@@ -26,6 +26,7 @@ export type {
   EmployeeSalesRow,
   ReturnRateRow,
   LocationReportRow,
+  FinancialFilterMode,
   FinancialMatrixReport,
   EmployeeMatrixRow,
   CustomerMatrixReport,
@@ -34,6 +35,15 @@ export type {
 
 const CUSTOMER_NAME = `LTRIM(RTRIM(CONCAT(c.last_name, N' ', c.first_name)))`;
 const EMPLOYEE_NAME = `LTRIM(RTRIM(CONCAT(e.last_name, N' ', e.first_name)))`;
+
+export interface FinancialQueryInput {
+  mode?: FinancialFilterMode;
+  year?: number;
+  quarter?: number;
+  month?: number;
+  from?: string;
+  to?: string;
+}
 
 export const reportRepository = {
   async getRevenue(
@@ -399,6 +409,7 @@ export const reportRepository = {
     });
   },
 
+  /** 1. Thống kê theo địa điểm (Tỉnh/Thành phố mua hàng nhiều nhất) */
   async getLocationReport(
     from: string,
     to: string,
@@ -410,14 +421,27 @@ export const reportRepository = {
 
     const r = await query<{ province: string; orders: number; revenue: number }>(
       `SELECT TOP (@limit)
-         COALESCE(NULLIF(LTRIM(RTRIM(ca.province)), ''), N'Khác / Chưa rõ') AS province,
+         loc.province,
          COUNT(DISTINCT i.invoice_id) AS orders,
          ISNULL(SUM(i.amount_payable), 0) AS revenue
        FROM invoices i
        LEFT JOIN customer_addresses ca ON ca.address_id = i.shipping_address_id
+       OUTER APPLY (
+         SELECT TOP 1 ca2.province
+         FROM customer_addresses ca2
+         WHERE ca2.customer_id = i.customer_id AND ca2.is_deleted = 0
+         ORDER BY ca2.is_default DESC, ca2.address_id ASC
+       ) defAddr
+       CROSS APPLY (
+         SELECT COALESCE(
+           NULLIF(LTRIM(RTRIM(ca.province)), ''),
+           NULLIF(LTRIM(RTRIM(defAddr.province)), ''),
+           N'Mua trực tiếp tại quầy'
+         ) AS province
+       ) loc
        WHERE i.order_status = 'DELIVERED' AND i.is_deleted = 0
          AND i.invoice_date >= @from AND i.invoice_date <= @to
-       GROUP BY COALESCE(NULLIF(LTRIM(RTRIM(ca.province)), ''), N'Khác / Chưa rõ')
+       GROUP BY loc.province
        ORDER BY revenue DESC`,
       {
         limit: [sql.Int, limit],
@@ -440,34 +464,253 @@ export const reportRepository = {
     }));
   },
 
-  async getFinancialMatrix(year: number, exec?: Executor): Promise<FinancialMatrixReport> {
-    const revRes = await query<{ q: number; revenue: number }>(
-      `SELECT
-         DATEPART(QUARTER, i.invoice_date) AS q,
-         ISNULL(SUM(i.amount_payable), 0) AS revenue
-       FROM invoices i
-       WHERE i.order_status = 'DELIVERED' AND i.is_deleted = 0
-         AND YEAR(i.invoice_date) = @year
-       GROUP BY DATEPART(QUARTER, i.invoice_date)`,
-      { year: [sql.Int, year] },
-      exec,
-    );
+  /**
+   * 2. Tổng tiền hóa đơn (Thu - Chi - Lợi nhuận) linh hoạt theo:
+   * - year: Năm (Q1, Q2, Q3, Q4)
+   * - quarter: Quý trong năm (3 tháng trong quý)
+   * - month: Tháng trong năm (4 tuần trong tháng)
+   * - range: Từ ngày a -> ngày b (chia theo ngày hoặc tháng tùy độ rộng khoảng ngày)
+   */
+  async getFinancialMatrix(input: number | FinancialQueryInput, exec?: Executor): Promise<FinancialMatrixReport> {
+    const opts: FinancialQueryInput = typeof input === 'number' ? { mode: 'year', year: input } : input;
+    const mode: FinancialFilterMode = opts.mode || 'year';
+    const year = opts.year || new Date().getFullYear();
 
-    const expRes = await query<{ q: number; expense: number }>(
-      `SELECT
-         DATEPART(QUARTER, pr.receipt_date) AS q,
-         ISNULL(SUM(pr.total_amount), 0) AS expense
-       FROM purchase_receipts pr
-       WHERE pr.is_deleted = 0
-         AND YEAR(pr.receipt_date) = @year
-       GROUP BY DATEPART(QUARTER, pr.receipt_date)`,
-      { year: [sql.Int, year] },
-      exec,
-    );
+    const buildRows = (revValues: number[], expValues: number[]) => {
+      const revTotal = revValues.reduce((s, v) => s + v, 0);
+      const expTotal = expValues.reduce((s, v) => s + v, 0);
+      const profValues = revValues.map((v, idx) => v - (expValues[idx] ?? 0));
+      return [
+        {
+          label: 'Tổng thu',
+          q1: revValues[0] ?? 0,
+          q2: revValues[1] ?? 0,
+          q3: revValues[2] ?? 0,
+          q4: revValues[3] ?? 0,
+          values: revValues,
+          total: revTotal,
+        },
+        {
+          label: 'Tổng chi',
+          q1: expValues[0] ?? 0,
+          q2: expValues[1] ?? 0,
+          q3: expValues[2] ?? 0,
+          q4: expValues[3] ?? 0,
+          values: expValues,
+          total: expTotal,
+        },
+        {
+          label: 'Lợi nhuận',
+          q1: profValues[0] ?? 0,
+          q2: profValues[1] ?? 0,
+          q3: profValues[2] ?? 0,
+          q4: profValues[3] ?? 0,
+          values: profValues,
+          total: revTotal - expTotal,
+        },
+      ];
+    };
+
+    if (mode === 'quarter') {
+      const qNum = Math.min(4, Math.max(1, Number(opts.quarter) || 1));
+      const startMonth = (qNum - 1) * 3 + 1;
+      const months = [startMonth, startMonth + 1, startMonth + 2];
+
+      const [revRes, refRes, expRes] = await Promise.all([
+        query<{ m: number; val: number }>(
+          `SELECT MONTH(i.invoice_date) AS m, ISNULL(SUM(i.amount_payable), 0) AS val
+           FROM invoices i
+           WHERE i.order_status = 'DELIVERED' AND i.is_deleted = 0
+             AND YEAR(i.invoice_date) = @year AND DATEPART(QUARTER, i.invoice_date) = @q
+           GROUP BY MONTH(i.invoice_date)`,
+          { year: [sql.Int, year], q: [sql.Int, qNum] },
+          exec,
+        ),
+        query<{ m: number; val: number }>(
+          `SELECT MONTH(r.completed_at) AS m, ISNULL(SUM(r.amount), 0) AS val
+           FROM refunds r
+           WHERE r.status = 'SUCCESS' AND r.is_deleted = 0
+             AND YEAR(r.completed_at) = @year AND DATEPART(QUARTER, r.completed_at) = @q
+           GROUP BY MONTH(r.completed_at)`,
+          { year: [sql.Int, year], q: [sql.Int, qNum] },
+          exec,
+        ),
+        query<{ m: number; val: number }>(
+          `SELECT MONTH(pr.receipt_date) AS m, ISNULL(SUM(pr.total_amount), 0) AS val
+           FROM purchase_receipts pr
+           WHERE pr.is_deleted = 0
+             AND YEAR(pr.receipt_date) = @year AND DATEPART(QUARTER, pr.receipt_date) = @q
+           GROUP BY MONTH(pr.receipt_date)`,
+          { year: [sql.Int, year], q: [sql.Int, qNum] },
+          exec,
+        ),
+      ]);
+
+      const revMap = new Map(revRes.recordset.map((r) => [r.m, Number(r.val)]));
+      const refMap = new Map(refRes.recordset.map((r) => [r.m, Number(r.val)]));
+      const expMap = new Map(expRes.recordset.map((r) => [r.m, Number(r.val)]));
+
+      const revValues = months.map((m) => (revMap.get(m) ?? 0) - (refMap.get(m) ?? 0));
+      const expValues = months.map((m) => expMap.get(m) ?? 0);
+
+      return {
+        mode,
+        year,
+        periodTitle: `Quý ${qNum} / ${year}`,
+        columns: months.map((m) => `Tháng ${m}/${year}`),
+        rows: buildRows(revValues, expValues),
+      };
+    }
+
+    if (mode === 'month') {
+      const mNum = Math.min(12, Math.max(1, Number(opts.month) || 1));
+      const weekBucketExpr = (col: string) =>
+        `CASE WHEN DAY(${col}) <= 7 THEN 1 WHEN DAY(${col}) <= 14 THEN 2 WHEN DAY(${col}) <= 21 THEN 3 ELSE 4 END`;
+
+      const [revRes, refRes, expRes] = await Promise.all([
+        query<{ w: number; val: number }>(
+          `SELECT ${weekBucketExpr('i.invoice_date')} AS w, ISNULL(SUM(i.amount_payable), 0) AS val
+           FROM invoices i
+           WHERE i.order_status = 'DELIVERED' AND i.is_deleted = 0
+             AND YEAR(i.invoice_date) = @year AND MONTH(i.invoice_date) = @m
+           GROUP BY ${weekBucketExpr('i.invoice_date')}`,
+          { year: [sql.Int, year], m: [sql.Int, mNum] },
+          exec,
+        ),
+        query<{ w: number; val: number }>(
+          `SELECT ${weekBucketExpr('r.completed_at')} AS w, ISNULL(SUM(r.amount), 0) AS val
+           FROM refunds r
+           WHERE r.status = 'SUCCESS' AND r.is_deleted = 0
+             AND YEAR(r.completed_at) = @year AND MONTH(r.completed_at) = @m
+           GROUP BY ${weekBucketExpr('r.completed_at')}`,
+          { year: [sql.Int, year], m: [sql.Int, mNum] },
+          exec,
+        ),
+        query<{ w: number; val: number }>(
+          `SELECT ${weekBucketExpr('pr.receipt_date')} AS w, ISNULL(SUM(pr.total_amount), 0) AS val
+           FROM purchase_receipts pr
+           WHERE pr.is_deleted = 0
+             AND YEAR(pr.receipt_date) = @year AND MONTH(pr.receipt_date) = @m
+           GROUP BY ${weekBucketExpr('pr.receipt_date')}`,
+          { year: [sql.Int, year], m: [sql.Int, mNum] },
+          exec,
+        ),
+      ]);
+
+      const revMap = new Map(revRes.recordset.map((r) => [r.w, Number(r.val)]));
+      const refMap = new Map(refRes.recordset.map((r) => [r.w, Number(r.val)]));
+      const expMap = new Map(expRes.recordset.map((r) => [r.w, Number(r.val)]));
+
+      const weeks = [1, 2, 3, 4];
+      const revValues = weeks.map((w) => (revMap.get(w) ?? 0) - (refMap.get(w) ?? 0));
+      const expValues = weeks.map((w) => expMap.get(w) ?? 0);
+
+      return {
+        mode,
+        year,
+        periodTitle: `Tháng ${mNum}/${year}`,
+        columns: ['Tuần 1 (01–07)', 'Tuần 2 (08–14)', 'Tuần 3 (15–21)', 'Tuần 4 (22–cuối)'],
+        rows: buildRows(revValues, expValues),
+      };
+    }
+
+    if (mode === 'range' && opts.from && opts.to) {
+      const fromDate = new Date(`${opts.from}T00:00:00.000Z`);
+      const toDate = new Date(`${opts.to}T23:59:59.999Z`);
+      const diffDays = Math.max(1, Math.round((toDate.getTime() - fromDate.getTime()) / 86400000) + 1);
+      const fmt = diffDays <= 14 ? 'yyyy-MM-dd' : 'yyyy-MM';
+
+      const [revRes, refRes, expRes] = await Promise.all([
+        query<{ p: string; val: number }>(
+          `SELECT FORMAT(i.invoice_date, @fmt) AS p, ISNULL(SUM(i.amount_payable), 0) AS val
+           FROM invoices i
+           WHERE i.order_status = 'DELIVERED' AND i.is_deleted = 0
+             AND i.invoice_date >= @from AND i.invoice_date <= @to
+           GROUP BY FORMAT(i.invoice_date, @fmt)`,
+          { fmt: [sql.VarChar(10), fmt], from: [sql.DateTime2, fromDate], to: [sql.DateTime2, toDate] },
+          exec,
+        ),
+        query<{ p: string; val: number }>(
+          `SELECT FORMAT(r.completed_at, @fmt) AS p, ISNULL(SUM(r.amount), 0) AS val
+           FROM refunds r
+           WHERE r.status = 'SUCCESS' AND r.is_deleted = 0
+             AND r.completed_at >= @from AND r.completed_at <= @to
+           GROUP BY FORMAT(r.completed_at, @fmt)`,
+          { fmt: [sql.VarChar(10), fmt], from: [sql.DateTime2, fromDate], to: [sql.DateTime2, toDate] },
+          exec,
+        ),
+        query<{ p: string; val: number }>(
+          `SELECT FORMAT(pr.receipt_date, @fmt) AS p, ISNULL(SUM(pr.total_amount), 0) AS val
+           FROM purchase_receipts pr
+           WHERE pr.is_deleted = 0
+             AND pr.receipt_date >= @from AND pr.receipt_date <= @to
+           GROUP BY FORMAT(pr.receipt_date, @fmt)`,
+          { fmt: [sql.VarChar(10), fmt], from: [sql.DateTime2, fromDate], to: [sql.DateTime2, toDate] },
+          exec,
+        ),
+      ]);
+
+      const periods = Array.from(
+        new Set([
+          ...revRes.recordset.map((r) => r.p),
+          ...refRes.recordset.map((r) => r.p),
+          ...expRes.recordset.map((r) => r.p),
+        ]),
+      ).sort();
+
+      const finalPeriods = periods.length > 0 ? periods : [ `${opts.from} → ${opts.to}` ];
+      const revMap = new Map(revRes.recordset.map((r) => [r.p, Number(r.val)]));
+      const refMap = new Map(refRes.recordset.map((r) => [r.p, Number(r.val)]));
+      const expMap = new Map(expRes.recordset.map((r) => [r.p, Number(r.val)]));
+
+      const revValues = finalPeriods.map((p) => (revMap.get(p) ?? 0) - (refMap.get(p) ?? 0));
+      const expValues = finalPeriods.map((p) => expMap.get(p) ?? 0);
+
+      return {
+        mode,
+        year,
+        periodTitle: `${opts.from} → ${opts.to}`,
+        columns: finalPeriods.map((p) =>
+          p.length === 7 ? `Tháng ${p.slice(5)}/${p.slice(0, 4)}` : p.length === 10 ? `${p.slice(8, 10)}/${p.slice(5, 7)}` : p,
+        ),
+        rows: buildRows(revValues, expValues),
+      };
+    }
+
+    // Mặc định mode = 'year' (Q1, Q2, Q3, Q4)
+    const [revRes, refRes, expRes] = await Promise.all([
+      query<{ q: number; revenue: number }>(
+        `SELECT DATEPART(QUARTER, i.invoice_date) AS q, ISNULL(SUM(i.amount_payable), 0) AS revenue
+         FROM invoices i
+         WHERE i.order_status = 'DELIVERED' AND i.is_deleted = 0 AND YEAR(i.invoice_date) = @year
+         GROUP BY DATEPART(QUARTER, i.invoice_date)`,
+        { year: [sql.Int, year] },
+        exec,
+      ),
+      query<{ q: number; refunded: number }>(
+        `SELECT DATEPART(QUARTER, r.completed_at) AS q, ISNULL(SUM(r.amount), 0) AS refunded
+         FROM refunds r
+         WHERE r.status = 'SUCCESS' AND r.is_deleted = 0 AND YEAR(r.completed_at) = @year
+         GROUP BY DATEPART(QUARTER, r.completed_at)`,
+        { year: [sql.Int, year] },
+        exec,
+      ),
+      query<{ q: number; expense: number }>(
+        `SELECT DATEPART(QUARTER, pr.receipt_date) AS q, ISNULL(SUM(pr.total_amount), 0) AS expense
+         FROM purchase_receipts pr
+         WHERE pr.is_deleted = 0 AND YEAR(pr.receipt_date) = @year
+         GROUP BY DATEPART(QUARTER, pr.receipt_date)`,
+        { year: [sql.Int, year] },
+        exec,
+      ),
+    ]);
 
     const revMap: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
     revRes.recordset.forEach((r) => {
       revMap[r.q] = Number(r.revenue);
+    });
+    refRes.recordset.forEach((r) => {
+      revMap[r.q] = (revMap[r.q] ?? 0) - Number(r.refunded);
     });
 
     const expMap: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
@@ -475,40 +718,16 @@ export const reportRepository = {
       expMap[r.q] = Number(r.expense);
     });
 
-    const revTotal = revMap[1] + revMap[2] + revMap[3] + revMap[4];
-    const expTotal = expMap[1] + expMap[2] + expMap[3] + expMap[4];
-
     return {
+      mode: 'year',
       year,
-      rows: [
-        {
-          label: 'Tổng thu',
-          q1: revMap[1],
-          q2: revMap[2],
-          q3: revMap[3],
-          q4: revMap[4],
-          total: revTotal,
-        },
-        {
-          label: 'Tổng chi',
-          q1: expMap[1],
-          q2: expMap[2],
-          q3: expMap[3],
-          q4: expMap[4],
-          total: expTotal,
-        },
-        {
-          label: 'Lợi nhuận',
-          q1: revMap[1] - expMap[1],
-          q2: revMap[2] - expMap[2],
-          q3: revMap[3] - expMap[3],
-          q4: revMap[4] - expMap[4],
-          total: revTotal - expTotal,
-        },
-      ],
+      periodTitle: `Năm ${year}`,
+      columns: ['Quý 1 (Q1)', 'Quý 2 (Q2)', 'Quý 3 (Q3)', 'Quý 4 (Q4)'],
+      rows: buildRows([revMap[1], revMap[2], revMap[3], revMap[4]], [expMap[1], expMap[2], expMap[3], expMap[4]]),
     };
   },
 
+  /** 3. Tổng tiền hóa đơn theo nhân viên & năm/quý (hiển thị tối thiểu Top 10+ nhân viên) */
   async getEmployeeSalesMatrix(year: number, exec?: Executor): Promise<EmployeeMatrixRow[]> {
     const r = await query<{
       employeeId: number;
@@ -519,7 +738,7 @@ export const reportRepository = {
       q4: number;
       total: number;
     }>(
-      `SELECT
+      `SELECT TOP 50
          e.employee_id AS employeeId,
          ${EMPLOYEE_NAME} AS fullName,
          ISNULL(SUM(CASE WHEN DATEPART(QUARTER, i.invoice_date) = 1 THEN i.amount_payable ELSE 0 END), 0) AS q1,
@@ -528,11 +747,15 @@ export const reportRepository = {
          ISNULL(SUM(CASE WHEN DATEPART(QUARTER, i.invoice_date) = 4 THEN i.amount_payable ELSE 0 END), 0) AS q4,
          ISNULL(SUM(i.amount_payable), 0) AS total
        FROM employees e
-       JOIN invoices i ON i.employee_id = e.employee_id
-       WHERE i.order_status = 'DELIVERED' AND i.is_deleted = 0 AND e.is_deleted = 0
+       LEFT JOIN invoices i
+         ON i.employee_id = e.employee_id
+         AND i.order_status = 'DELIVERED'
+         AND i.is_deleted = 0
          AND YEAR(i.invoice_date) = @year
+       WHERE e.is_deleted = 0
        GROUP BY e.employee_id, e.last_name, e.first_name
-       ORDER BY total DESC`,
+       HAVING SUM(i.amount_payable) > 0 OR e.employee_id <= 15
+       ORDER BY total DESC, e.employee_id ASC`,
       { year: [sql.Int, year] },
       exec,
     );
@@ -547,6 +770,7 @@ export const reportRepository = {
     }));
   },
 
+  /** 4. Tổng tiền hóa đơn theo khách hàng & 3 năm liên tiếp (hiển thị tối thiểu Top 10+ khách hàng) */
   async getCustomerSalesMatrix(year: number, exec?: Executor): Promise<CustomerMatrixReport> {
     const years = [year - 2, year - 1, year];
     const [y1, y2, y3] = years;
@@ -569,11 +793,15 @@ export const reportRepository = {
          ISNULL(SUM(CASE WHEN YEAR(i.invoice_date) = @y3 THEN i.amount_payable ELSE 0 END), 0) AS val3,
          ISNULL(SUM(i.amount_payable), 0) AS total
        FROM customers c
-       JOIN invoices i ON i.customer_id = c.customer_id
-       WHERE i.order_status = 'DELIVERED' AND i.is_deleted = 0 AND c.is_deleted = 0
+       LEFT JOIN invoices i
+         ON i.customer_id = c.customer_id
+         AND i.order_status = 'DELIVERED'
+         AND i.is_deleted = 0
          AND YEAR(i.invoice_date) IN (@y1, @y2, @y3)
+       WHERE c.is_deleted = 0
        GROUP BY c.customer_id, c.last_name, c.first_name, c.phone
-       ORDER BY total DESC`,
+       HAVING SUM(i.amount_payable) > 0
+       ORDER BY total DESC, c.customer_id ASC`,
       {
         y1: [sql.Int, y1],
         y2: [sql.Int, y2],
@@ -598,6 +826,7 @@ export const reportRepository = {
     };
   },
 
+  /** 5. Tổng tiền hóa đơn theo sản phẩm & quý (thành tiền của từng sản phẩm, tối thiểu Top 10+) */
   async getProductSalesMatrix(year: number, exec?: Executor): Promise<ProductMatrixRow[]> {
     const r = await query<{
       productId: number;
@@ -613,19 +842,29 @@ export const reportRepository = {
          p.product_id AS productId,
          p.product_name AS productName,
          p.image_url AS imageUrl,
-         ISNULL(SUM(CASE WHEN DATEPART(QUARTER, i.invoice_date) = 1 THEN d.line_total ELSE 0 END), 0) AS q1,
-         ISNULL(SUM(CASE WHEN DATEPART(QUARTER, i.invoice_date) = 2 THEN d.line_total ELSE 0 END), 0) AS q2,
-         ISNULL(SUM(CASE WHEN DATEPART(QUARTER, i.invoice_date) = 3 THEN d.line_total ELSE 0 END), 0) AS q3,
-         ISNULL(SUM(CASE WHEN DATEPART(QUARTER, i.invoice_date) = 4 THEN d.line_total ELSE 0 END), 0) AS q4,
-         ISNULL(SUM(d.line_total), 0) AS total
+         ISNULL(sales.q1, 0) AS q1,
+         ISNULL(sales.q2, 0) AS q2,
+         ISNULL(sales.q3, 0) AS q3,
+         ISNULL(sales.q4, 0) AS q4,
+         ISNULL(sales.total, 0) AS total
        FROM products p
-       JOIN product_variants v ON v.product_id = p.product_id
-       JOIN invoice_details d ON d.variant_id = v.variant_id
-       JOIN invoices i ON i.invoice_id = d.invoice_id
-       WHERE i.order_status = 'DELIVERED' AND i.is_deleted = 0 AND p.is_deleted = 0
-         AND YEAR(i.invoice_date) = @year
-       GROUP BY p.product_id, p.product_name, p.image_url
-       ORDER BY total DESC`,
+       OUTER APPLY (
+         SELECT
+           SUM(CASE WHEN DATEPART(QUARTER, i.invoice_date) = 1 THEN d.line_total ELSE 0 END) AS q1,
+           SUM(CASE WHEN DATEPART(QUARTER, i.invoice_date) = 2 THEN d.line_total ELSE 0 END) AS q2,
+           SUM(CASE WHEN DATEPART(QUARTER, i.invoice_date) = 3 THEN d.line_total ELSE 0 END) AS q3,
+           SUM(CASE WHEN DATEPART(QUARTER, i.invoice_date) = 4 THEN d.line_total ELSE 0 END) AS q4,
+           SUM(d.line_total) AS total
+         FROM product_variants v
+         JOIN invoice_details d ON d.variant_id = v.variant_id
+         JOIN invoices i ON i.invoice_id = d.invoice_id
+         WHERE v.product_id = p.product_id
+           AND i.order_status = 'DELIVERED'
+           AND i.is_deleted = 0
+           AND YEAR(i.invoice_date) = @year
+       ) sales
+       WHERE p.is_deleted = 0 AND (sales.total > 0 OR p.is_active = 1)
+       ORDER BY total DESC, p.product_id DESC`,
       { year: [sql.Int, year] },
       exec,
     );
@@ -639,5 +878,4 @@ export const reportRepository = {
       total: Number(row.total),
     }));
   },
-
 };
