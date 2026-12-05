@@ -15,7 +15,6 @@ import AdminReviewsPage from '../pages/admin/AdminReviewsPage';
 import AdminInvoicesPage from '../pages/admin/AdminInvoicesPage';
 import AdminPosPage from '../pages/admin/AdminPosPage';
 import AdminOrdersPage from '../pages/admin/AdminOrdersPage';
-import AdminProductDetailPage from '../pages/admin/AdminProductDetailPage';
 import AdminProductsPage from '../pages/admin/AdminProductsPage';
 import AdminReceiptsPage from '../pages/admin/AdminReceiptsPage';
 import AdminReportsPage from '../pages/admin/AdminReportsPage';
@@ -31,7 +30,6 @@ import SalesInvoicesPage from '../pages/sales/SalesInvoicesPage';
 import SalesPosPage from '../pages/sales/SalesPosPage';
 import SalesReviewsPage from '../pages/sales/SalesReviewsPage';
 import SalesOrdersPage from '../pages/sales/SalesOrdersPage';
-import SalesProductDetailPage from '../pages/sales/SalesProductDetailPage';
 import SalesProductsPage from '../pages/sales/SalesProductsPage';
 import SalesReportsPage from '../pages/sales/SalesReportsPage';
 
@@ -66,7 +64,6 @@ export function AppRoutes() {
           <Route path="orders" element={<AdminOrdersPage />} />
           <Route path="invoices" element={<AdminInvoicesPage />} />
           <Route path="products" element={<AdminProductsPage />} />
-          <Route path="products/:id" element={<AdminProductDetailPage />} />
           <Route path="catalog" element={<AdminCatalogPage />} />
           <Route path="reviews" element={<AdminReviewsPage />} />
           <Route path="suppliers" element={<AdminSuppliersPage />} />
@@ -91,7 +88,6 @@ export function AppRoutes() {
           <Route path="invoices" element={<SalesInvoicesPage />} />
           {/* <Route path="invoices/:id" element={<SalesInvoiceDetailPage />} /> */}
           <Route path="products" element={<SalesProductsPage />} />
-          <Route path="products/:id" element={<SalesProductDetailPage />} />
           <Route path="reviews" element={<SalesReviewsPage />} />
           <Route path="reports" element={<SalesReportsPage />} />
           <Route path="profile" element={<ProfilePage />} />
