@@ -1,13 +1,14 @@
 /**
  * Seed dữ liệu thống kê đầy đủ cho 3 năm gần nhất (2024, 2025, 2026) × 4 quý (Q1..Q4) × 12 tháng,
  * đảm bảo tối thiểu Top 10+ cho cả 5 báo cáo:
- *  1. Địa điểm (12 Tỉnh/Thành phố)
- *  2. Tổng tiền hóa đơn Thu - Chi - Lợi nhuận (ngày / tháng / quý / năm)
- *  3. Nhân viên & Năm/Quý (12+ nhân viên)
- *  4. Khách hàng & 3 Năm (16+ khách hàng)
- *  5. Sản phẩm & Quý (12+ sản phẩm)
+ *  1. Tổng thu chi lợi nhuận (ngày / tháng / quý / năm)
+ *  2. Sản phẩm (12+ sản phẩm)
+ *  3. Nhân viên (12+ nhân viên)
+ *  4. Khách hàng (16+ khách hàng)
+ *  5. Địa điểm (12 Tỉnh/Thành phố)
  *
- * Script chạy an toàn (idempotent): kiểm tra cờ SEED-REPORT-3Y trước khi chèn.
+ * Script chạy an toàn (idempotent): tự dò toàn bộ khóa ngoại (supplier, category, brand, size, color,
+ * payment_method, user_id) từ CSDL hiện tại — không hardcode ID — nên chạy được trên mọi máy.
  */
 const path = require('path');
 const bcrypt = require('bcryptjs');
@@ -36,6 +37,7 @@ const NEW_SALES_STAFF = [
   { username: 'nv_ngoclinh', lastName: 'Vũ Ngọc', firstName: 'Linh', phone: '0931000106', dob: '2001-04-28', address: 'Ninh Kiều, Cần Thơ' },
   { username: 'nv_giahuy', lastName: 'Hoàng Gia', firstName: 'Huy', phone: '0931000107', dob: '1998-12-09', address: 'Ngô Quyền, Hải Phòng' },
   { username: 'nv_thanhtruc', lastName: 'Bùi Thanh', firstName: 'Trúc', phone: '0931000108', dob: '2000-08-14', address: 'Thủ Dầu Một, Bình Dương' },
+  { username: 'nv_minhkhoa', lastName: 'Trương Minh', firstName: 'Khoa', phone: '0931000109', dob: '1999-05-20', address: 'Quận 3, TP. Hồ Chí Minh' },
 ];
 
 const CUSTOMER_PROFILES = [
@@ -73,6 +75,81 @@ const PROVINCE_PICK_INDICES = [
   11,           // Quảng Ninh
 ];
 
+const DEFAULT_SUPPLIERS = [
+  { name: 'Công ty TNHH Giày Thể Thao Miền Nam', phone: '02838001101', email: 'ncc.miennam@shoestore.vn', address: 'Quận 1, TP. Hồ Chí Minh' },
+  { name: 'Nhà phân phối Footwear Việt Nam', phone: '02439002202', email: 'ncc.footwear@shoestore.vn', address: 'Cầu Giấy, Hà Nội' },
+  { name: 'Tổng kho Giày Chính Hãng Miền Trung', phone: '02363803303', email: 'ncc.mientrung@shoestore.vn', address: 'Hải Châu, Đà Nẵng' },
+];
+
+async function ensureCatalogRefs(pool) {
+  // Suppliers
+  let supRes = await pool.request().query(`SELECT supplier_id AS id FROM suppliers WHERE is_deleted = 0 ORDER BY supplier_id ASC`);
+  if (supRes.recordset.length === 0) {
+    for (const s of DEFAULT_SUPPLIERS) {
+      await pool.request()
+        .input('name', sql.NVarChar(150), s.name)
+        .input('ph', sql.VarChar(20), s.phone)
+        .input('em', sql.VarChar(100), s.email)
+        .input('addr', sql.NVarChar(255), s.address)
+        .query(`INSERT INTO suppliers (supplier_name, phone, email, address) VALUES (@name, @ph, @em, @addr)`);
+    }
+    supRes = await pool.request().query(`SELECT supplier_id AS id FROM suppliers WHERE is_deleted = 0 ORDER BY supplier_id ASC`);
+  }
+  const supplierIds = supRes.recordset.map((r) => r.id);
+
+  // Categories
+  let catRes = await pool.request().query(`SELECT category_id AS id, category_name AS name FROM categories WHERE is_deleted = 0 ORDER BY category_id ASC`);
+  if (catRes.recordset.length === 0) {
+    await pool.request().query(`INSERT INTO categories (category_name) VALUES (N'Giày thể thao'), (N'Giày thời trang')`);
+    catRes = await pool.request().query(`SELECT category_id AS id, category_name AS name FROM categories WHERE is_deleted = 0 ORDER BY category_id ASC`);
+  }
+  const categoryIds = catRes.recordset.map((r) => r.id);
+
+  // Brands
+  let brandRes = await pool.request().query(`SELECT brand_id AS id, brand_name AS name FROM brands WHERE is_deleted = 0 ORDER BY brand_id ASC`);
+  if (brandRes.recordset.length === 0) {
+    await pool.request().query(`INSERT INTO brands (brand_name) VALUES (N'Nike'), (N'Adidas'), (N'New Balance'), (N'Converse')`);
+    brandRes = await pool.request().query(`SELECT brand_id AS id, brand_name AS name FROM brands WHERE is_deleted = 0 ORDER BY brand_id ASC`);
+  }
+  const brands = brandRes.recordset;
+
+  // Sizes (ít nhất 3 size)
+  let sizeRes = await pool.request().query(`SELECT size_id AS id, size_label AS label FROM sizes WHERE is_deleted = 0 ORDER BY sort_order ASC, size_id ASC`);
+  if (sizeRes.recordset.length < 3) {
+    for (const lbl of ['39', '40', '41']) {
+      await pool.request()
+        .input('lbl', sql.VarChar(10), lbl)
+        .query(`IF NOT EXISTS (SELECT 1 FROM sizes WHERE size_label = @lbl AND is_deleted = 0) INSERT INTO sizes (size_label, sort_order) VALUES (@lbl, CAST(@lbl AS INT))`);
+    }
+    sizeRes = await pool.request().query(`SELECT size_id AS id, size_label AS label FROM sizes WHERE is_deleted = 0 ORDER BY sort_order ASC, size_id ASC`);
+  }
+  const sizes = sizeRes.recordset.slice(0, 3);
+
+  // Colors (ít nhất 3 màu)
+  let colorRes = await pool.request().query(`SELECT color_id AS id, color_name AS name FROM colors WHERE is_deleted = 0 ORDER BY color_id ASC`);
+  if (colorRes.recordset.length < 3) {
+    const defColors = [
+      { name: 'Đen', hex: '#111111' },
+      { name: 'Trắng', hex: '#FFFFFF' },
+      { name: 'Xám', hex: '#888888' },
+    ];
+    for (const c of defColors) {
+      await pool.request()
+        .input('n', sql.NVarChar(30), c.name)
+        .input('h', sql.Char(7), c.hex)
+        .query(`IF NOT EXISTS (SELECT 1 FROM colors WHERE color_name = @n AND is_deleted = 0) INSERT INTO colors (color_name, hex_code) VALUES (@n, @h)`);
+    }
+    colorRes = await pool.request().query(`SELECT color_id AS id, color_name AS name FROM colors WHERE is_deleted = 0 ORDER BY color_id ASC`);
+  }
+  const colors = colorRes.recordset.slice(0, 3);
+
+  // Kiểm tra bảng products có cột supplier_id hay không
+  const colCheck = await pool.request().query(`SELECT COL_LENGTH('dbo.products', 'supplier_id') AS len`);
+  const hasProductSupplierCol = colCheck.recordset[0]?.len !== null;
+
+  return { supplierIds, categoryIds, brands, sizes, colors, hasProductSupplierCol };
+}
+
 async function main() {
   const pool = await sql.connect(config);
   try {
@@ -85,19 +162,30 @@ async function main() {
       return;
     }
 
-    // Đặt SESSION_CONTEXT user_id = 1 (admin)
-    await pool.request().query(`EXEC sp_set_session_context @key = N'user_id', @value = 1;`);
+    // Lấy user_id của admin từ CSDL thực tế để đặt SESSION_CONTEXT
+    const adminUserRes = await pool.request().query(`
+      SELECT TOP 1 user_id AS id FROM users WHERE is_deleted = 0 ORDER BY CASE WHEN username = 'admin' THEN 0 ELSE 1 END, user_id ASC
+    `);
+    const adminUserId = adminUserRes.recordset[0]?.id || 1;
+    await pool.request()
+      .input('uid', sql.Int, adminUserId)
+      .query(`EXEC sp_set_session_context @key = N'user_id', @value = @uid;`);
 
     // 1. Bổ sung nhân viên bán hàng (đảm bảo >= 12 nhân viên)
-    const roleRes = await pool.request().query(`SELECT role_id FROM roles WHERE role_name = 'SALES'`);
-    const salesRoleId = roleRes.recordset[0]?.role_id || 2;
+    const roleRes = await pool.request().query(`SELECT TOP 1 role_id AS id FROM roles WHERE role_name IN ('SALES', 'STAFF', 'ADMIN') ORDER BY CASE role_name WHEN 'SALES' THEN 0 WHEN 'STAFF' THEN 1 ELSE 2 END`);
+    const salesRoleId = roleRes.recordset[0]?.id;
     const pwHash = await bcrypt.hash('Password@123', 10);
 
     for (const st of NEW_SALES_STAFF) {
       const exUser = await pool.request()
         .input('u', sql.NVarChar(50), st.username)
-        .query(`SELECT user_id, employee_id FROM users WHERE username = @u`);
-      if (exUser.recordset.length === 0) {
+        .input('ph', sql.VarChar(20), st.phone)
+        .query(`
+          SELECT u.user_id FROM users u WHERE u.username = @u
+          UNION
+          SELECT e.employee_id FROM employees e WHERE e.phone = @ph AND e.is_deleted = 0
+        `);
+      if (exUser.recordset.length === 0 && salesRoleId) {
         const empIns = await pool.request()
           .input('ln', sql.NVarChar(50), st.lastName)
           .input('fn', sql.NVarChar(50), st.firstName)
@@ -122,7 +210,7 @@ async function main() {
       }
     }
 
-    // Lấy danh sách nhân viên hoạt động (ưu tiên các nhân viên bán hàng & quản trị)
+    // Lấy danh sách nhân viên hoạt động (tối đa 12 nhân viên)
     const empRows = await pool.request().query(`
       SELECT e.employee_id AS employeeId, LTRIM(RTRIM(CONCAT(e.last_name, N' ', e.first_name))) AS fullName
       FROM employees e
@@ -133,55 +221,83 @@ async function main() {
     const activeEmployees = empRows.recordset.slice(0, 12);
     console.log(`Số nhân viên tham gia thống kê: ${activeEmployees.length}`);
 
-    // 2. Đảm bảo có ít nhất 12 sản phẩm giày thương hiệu thật (kể cả khi DB mới chỉ chạy seed.js có 7 SP)
+    // 2. Lấy tham chiếu danh mục thật (supplier, category, brand, size, color) và bổ sung >= 12 sản phẩm thật
+    const { supplierIds, categoryIds, brands, sizes, colors, hasProductSupplierCol } = await ensureCatalogRefs(pool);
+
+    const findBrandId = (brandName, fallbackIdx) => {
+      const found = brands.find((b) => b.name.toLowerCase().includes(brandName.toLowerCase()));
+      return found ? found.id : brands[fallbackIdx % brands.length].id;
+    };
+
     const EXTRA_PRODUCTS = [
-      { name: 'Nike Air Zoom Pegasus 40', catId: 1, brandId: 1, supId: 1, price: 3290000, code: 'NIK' },
-      { name: 'Nike Dunk Low Retro Panda', catId: 2, brandId: 1, supId: 1, price: 2950000, code: 'NIK' },
-      { name: 'Adidas Samba OG White Black', catId: 2, brandId: 2, supId: 2, price: 2890000, code: 'ADI' },
-      { name: 'New Balance 550 White Green', catId: 2, brandId: 5, supId: 3, price: 3150000, code: 'NBL' },
-      { name: 'Converse Run Star Hike', catId: 2, brandId: 4, supId: 4, price: 2450000, code: 'CON' },
+      { name: 'Nike Air Zoom Pegasus 40', brand: 'Nike', price: 3290000, code: 'NIK' },
+      { name: 'Nike Dunk Low Retro Panda', brand: 'Nike', price: 2950000, code: 'NIK' },
+      { name: 'Adidas Samba OG White Black', brand: 'Adidas', price: 2890000, code: 'ADI' },
+      { name: 'New Balance 550 White Green', brand: 'New Balance', price: 3150000, code: 'NBL' },
+      { name: 'Converse Run Star Hike', brand: 'Converse', price: 2450000, code: 'CON' },
     ];
     const sampleImgRes = await pool.request().query(`
-      SELECT TOP 1 image_url FROM products WHERE product_id >= 5 AND image_url IS NOT NULL
+      SELECT TOP 1 image_url FROM products WHERE image_url IS NOT NULL AND is_deleted = 0 ORDER BY product_id DESC
     `);
     const fallbackImg = sampleImgRes.recordset[0]?.image_url || null;
 
-    for (const ep of EXTRA_PRODUCTS) {
+    for (let i = 0; i < EXTRA_PRODUCTS.length; i++) {
+      const ep = EXTRA_PRODUCTS[i];
       const checkEp = await pool.request()
         .input('pname', sql.NVarChar(200), ep.name)
         .query(`SELECT product_id FROM products WHERE product_name = @pname AND is_deleted = 0`);
       if (checkEp.recordset.length === 0) {
-        const pIns = await pool.request()
+        const catId = categoryIds[i % categoryIds.length];
+        const brandId = findBrandId(ep.brand, i);
+        const supId = supplierIds[i % supplierIds.length];
+
+        const req = pool.request()
           .input('pname', sql.NVarChar(200), ep.name)
-          .input('cid', sql.Int, ep.catId)
-          .input('bid', sql.Int, ep.brandId)
-          .input('sid', sql.Int, ep.supId)
+          .input('cid', sql.Int, catId)
+          .input('bid', sql.Int, brandId)
           .input('pr', sql.Decimal(18, 2), ep.price)
-          .input('img', sql.VarChar(500), fallbackImg)
-          .query(`
+          .input('img', sql.VarChar(500), fallbackImg);
+
+        let insertSql;
+        if (hasProductSupplierCol) {
+          req.input('sid', sql.Int, supId);
+          insertSql = `
             INSERT INTO products (product_name, category_id, brand_id, supplier_id, current_price, unit, description, image_url, is_active)
             VALUES (@pname, @cid, @bid, @sid, @pr, N'Đôi', CONCAT(N'Giày chính hãng ', @pname), @img, 1);
             SELECT CAST(SCOPE_IDENTITY() AS INT) AS id;
-          `);
+          `;
+        } else {
+          insertSql = `
+            INSERT INTO products (product_name, category_id, brand_id, current_price, unit, description, image_url, is_active)
+            VALUES (@pname, @cid, @bid, @pr, N'Đôi', CONCAT(N'Giày chính hãng ', @pname), @img, 1);
+            SELECT CAST(SCOPE_IDENTITY() AS INT) AS id;
+          `;
+        }
+
+        const pIns = await req.query(insertSql);
         const newPid = pIns.recordset[0].id;
-        await pool.request()
-          .input('pid', sql.Int, newPid)
-          .input('cd', sql.VarChar(10), ep.code)
-          .query(`
-            INSERT INTO product_variants (product_id, size_id, color_id, sku, stock_quantity)
-            VALUES
-              (@pid, 4, 1, CONCAT(@cd, '-', @pid, '-39-BLK'), 0),
-              (@pid, 5, 2, CONCAT(@cd, '-', @pid, '-40-WHT'), 0),
-              (@pid, 6, 3, CONCAT(@cd, '-', @pid, '-41-GRY'), 0)
-          `);
+        const colorCodes = ['BLK', 'WHT', 'GRY'];
+        for (let vi = 0; vi < 3; vi++) {
+          const sz = sizes[vi % sizes.length];
+          const cl = colors[vi % colors.length];
+          const sku = `${ep.code}-${newPid}-${sz.label}-${colorCodes[vi]}`;
+          await pool.request()
+            .input('pid', sql.Int, newPid)
+            .input('szid', sql.Int, sz.id)
+            .input('clid', sql.Int, cl.id)
+            .input('sku', sql.VarChar(60), sku)
+            .query(`
+              INSERT INTO product_variants (product_id, size_id, color_id, sku, stock_quantity)
+              VALUES (@pid, @szid, @clid, @sku, 0)
+            `);
+        }
       }
     }
 
-    // Lấy danh sách các mẫu sản phẩm thương hiệu thật (ưu tiên product_id >= 5) kèm 1 biến thể đại diện
-    const prodRows = await pool.request().query(`
+    // Lấy danh sách sản phẩm thương hiệu thật (loại các sản phẩm test M7) kèm 1 biến thể đại diện
+    let prodRows = await pool.request().query(`
       SELECT p.product_id AS productId, p.product_name AS productName,
              CAST(p.current_price AS FLOAT) AS currentPrice,
-             ISNULL(p.supplier_id, 1) AS supplierId,
              v.variant_id AS variantId
       FROM products p
       CROSS APPLY (
@@ -189,9 +305,26 @@ async function main() {
         WHERE pv.product_id = p.product_id AND pv.is_deleted = 0
         ORDER BY pv.variant_id ASC
       ) v
-      WHERE p.is_deleted = 0 AND p.is_active = 1 AND p.product_id >= 5
+      WHERE p.is_deleted = 0 AND p.is_active = 1
+        AND p.product_name NOT LIKE N'%Test%'
+        AND p.product_name NOT LIKE N'%M7%'
       ORDER BY p.product_id ASC
     `);
+    if (prodRows.recordset.length < 10) {
+      prodRows = await pool.request().query(`
+        SELECT p.product_id AS productId, p.product_name AS productName,
+               CAST(p.current_price AS FLOAT) AS currentPrice,
+               v.variant_id AS variantId
+        FROM products p
+        CROSS APPLY (
+          SELECT TOP 1 variant_id FROM product_variants pv
+          WHERE pv.product_id = p.product_id AND pv.is_deleted = 0
+          ORDER BY pv.variant_id ASC
+        ) v
+        WHERE p.is_deleted = 0 AND p.is_active = 1
+        ORDER BY p.product_id ASC
+      `);
+    }
     const realProducts = prodRows.recordset;
     console.log(`Số sản phẩm thương hiệu tham gia thống kê: ${realProducts.length}`);
 
@@ -215,14 +348,13 @@ async function main() {
       `);
     }
     const customers = custRows.recordset.slice(0, 16);
-    const customerAddressMap = []; // { customerId, fullName, phone, addressId, province, fullAddress }
+    const customerAddressMap = [];
 
     for (let i = 0; i < customers.length; i++) {
       const c = customers[i];
       const prof = CUSTOMER_PROFILES[i % CUSTOMER_PROFILES.length];
       let fullName = `${c.lastName} ${c.firstName}`.trim();
 
-      // Đổi tên các khách "Khách Mẫu XX" sang tên người thật cho bảng báo cáo đẹp
       if (fullName.includes('Mẫu') || fullName.includes('Thứ Hai')) {
         await pool.request()
           .input('id', sql.Int, c.customerId)
@@ -237,7 +369,7 @@ async function main() {
         .input('cid', sql.Int, c.customerId)
         .input('prov', sql.NVarChar(100), prof.province)
         .query(`
-          SELECT TOP 1 address_id AS addressId, province, district, ward, street_detail AS streetDetail
+          SELECT TOP 1 address_id AS addressId
           FROM customer_addresses
           WHERE customer_id = @cid AND province = @prov AND is_deleted = 0
         `);
@@ -273,17 +405,17 @@ async function main() {
     }
 
     // 4. Tạo Phiếu nhập kho (Tổng chi) trải đều qua 3 năm (2024, 2025, 2026) × 12 tháng
-    // Nhập đủ tồn kho cho mọi biến thể đại diện trước khi tạo hóa đơn bán
     console.log('Đang tạo phiếu nhập kho cho 3 năm (2024 - 2026)...');
     const years = [2024, 2025, 2026];
     let createdReceipts = 0;
+    let importCursor = 0;
+    const linesPerReceipt = Math.max(4, Math.ceil(realProducts.length / 3));
 
     for (const yr of years) {
       for (let month = 1; month <= 12; month++) {
-        // Tháng 11/2026 đã có phiếu nhập lớn của user, nên tháng 11/2026 chỉ nhập nhẹ cho các SP chưa có tồn
         const isNov2026 = yr === 2026 && month === 11;
         const receiptDate = new Date(Date.UTC(yr, month - 1, 3, 8, 30, 0));
-        const supId = ((month - 1) % 4) + 1;
+        const supId = supplierIds[(month - 1) % supplierIds.length];
         const empId = activeEmployees[month % activeEmployees.length].employeeId;
 
         const exRec = await pool.request()
@@ -303,11 +435,14 @@ async function main() {
         const receiptId = rIns.recordset[0].id;
         createdReceipts++;
 
-        // Mỗi tháng nhập 4 mẫu giày luân phiên (đảm bảo cả 12 mẫu đều có dồi dào tồn kho)
-        for (let k = 0; k < 4; k++) {
-          const prod = realProducts[(month * 3 + k + yr) % realProducts.length];
+        // Dùng Set để không bị trùng variant_id trong cùng 1 phiếu nhập
+        const pickedVariants = new Set();
+        for (let k = 0; k < linesPerReceipt && pickedVariants.size < realProducts.length; k++) {
+          const prod = realProducts[importCursor++ % realProducts.length];
+          if (pickedVariants.has(prod.variantId)) continue;
+          pickedVariants.add(prod.variantId);
+
           const importQty = isNov2026 ? 15 : 18 + ((yr - 2024) * 3) + (k * 2);
-          // Giá vốn nhập khoảng 48% giá bán lẻ để báo cáo Thu - Chi - Lợi nhuận hợp lý
           const importPrice = isNov2026 ? Math.round(prod.currentPrice * 0.25) : Math.round(prod.currentPrice * 0.48);
 
           await pool.request()
@@ -325,16 +460,17 @@ async function main() {
     console.log(`Đã tạo ${createdReceipts} phiếu nhập kho lịch sử.`);
 
     // 5. Tạo Hóa đơn đã giao (Tổng thu) trải đều qua 3 năm (2024, 2025, 2026) × 12 tháng
-    // Đặc biệt tháng 12/2026 (ngày 01..04/12/2026) có đủ >= 12 đơn ở cả 12 tỉnh để mặc định "Tháng này" cũng đủ Top 10+!
     console.log('Đang tạo hóa đơn DELIVERED cho 3 năm (2024 - 2026)...');
-    const pmRes = await pool.request().query(`SELECT TOP 4 method_id AS methodId FROM payment_methods WHERE is_active = 1 ORDER BY method_id`);
+    let pmRes = await pool.request().query(`SELECT TOP 4 method_id AS methodId FROM payment_methods WHERE is_active = 1 ORDER BY method_id`);
+    if (pmRes.recordset.length === 0) {
+      await pool.request().query(`INSERT INTO payment_methods (method_code, method_name, is_online, is_active) VALUES ('CASH', N'Tiền mặt', 0, 1)`);
+      pmRes = await pool.request().query(`SELECT TOP 4 method_id AS methodId FROM payment_methods WHERE is_active = 1 ORDER BY method_id`);
+    }
     const methodIds = pmRes.recordset.map((m) => m.methodId);
     let createdInvoices = 0;
 
     for (const yr of years) {
       for (let month = 1; month <= 12; month++) {
-        // Tháng 12/2026 tạo 16 đơn trong các ngày 01..04/12 để không vượt quá ngày hiện tại (2026-12-04)
-        // Tháng 11/2026 tạo nhiều đơn giá trị cao hơn để cân đối với phiếu nhập test lớn ở Q4/2026
         const ordersInMonth = (yr === 2026 && month === 12) ? 16 : (yr === 2026 && month === 11) ? 18 : 12;
 
         for (let idx = 0; idx < ordersInMonth; idx++) {
@@ -342,13 +478,12 @@ async function main() {
           const day = (idx % maxDay) + 1;
           const invDate = new Date(Date.UTC(yr, month - 1, day, 9 + (idx % 10), 15, 0));
 
-          // Đảm bảo tháng 12/2026 phủ trọn cả 12 tỉnh/thành phố
           const custEntry = (yr === 2026 && month === 12 && idx < 12)
             ? customerAddressMap[idx]
             : customerAddressMap[PROVINCE_PICK_INDICES[(yr + month + idx) % PROVINCE_PICK_INDICES.length] % customerAddressMap.length];
 
           const emp = activeEmployees[(yr * 3 + month + idx) % activeEmployees.length];
-          const methodId = methodIds[(month + idx) % methodIds.length] || 1;
+          const methodId = methodIds[(month + idx) % methodIds.length];
           const noteTag = `SEED-REPORT-3Y-${yr}-M${String(month).padStart(2, '0')}-${idx + 1}`;
 
           const exInv = await pool.request()
@@ -360,7 +495,6 @@ async function main() {
             if (exInv.recordset[0].order_status === 'DELIVERED') continue;
             invoiceId = exInv.recordset[0].invoice_id;
           } else {
-            // 5a. Tạo đơn ở trạng thái PENDING (theo đúng trigger trg_invoices_ai)
             const invIns = await pool.request()
               .input('idate', sql.DateTime2, invDate)
               .input('eid', sql.Int, emp.employeeId)
@@ -383,12 +517,11 @@ async function main() {
               `);
             invoiceId = invIns.recordset[0].id;
 
-            // 5b. Thêm 2 dòng sản phẩm khác nhau cho mỗi đơn
             const p1 = realProducts[(yr + month + idx) % realProducts.length];
             const p2 = realProducts[(yr + month + idx + 5) % realProducts.length];
             const chosenProducts = p1.variantId === p2.variantId ? [p1] : [p1, p2];
 
-            const yearGrowth = yr === 2024 ? 1 : yr === 2025 ? 2 : 2;
+            const yearGrowth = yr === 2024 ? 1 : 2;
             const novBoost = (yr === 2026 && month === 11) ? 3 : 0;
 
             for (let lineIdx = 0; lineIdx < chosenProducts.length; lineIdx++) {
@@ -406,17 +539,17 @@ async function main() {
             }
           }
 
-          // 5c. Chuyển trạng thái hợp lệ cho đơn ONLINE: PENDING -> CONFIRMED -> SHIPPING -> DELIVERED
+          // Chuyển trạng thái hợp lệ cho đơn ONLINE: PENDING -> CONFIRMED -> SHIPPING -> DELIVERED
           await pool.request()
+            .input('uid', sql.Int, adminUserId)
             .input('iid', sql.Int, invoiceId)
             .query(`
-              EXEC sp_set_session_context @key = N'user_id', @value = 1;
+              EXEC sp_set_session_context @key = N'user_id', @value = @uid;
               UPDATE invoices SET order_status = 'CONFIRMED' WHERE invoice_id = @iid AND order_status = 'PENDING';
               UPDATE invoices SET order_status = 'SHIPPING' WHERE invoice_id = @iid AND order_status = 'CONFIRMED';
               UPDATE invoices SET order_status = 'DELIVERED' WHERE invoice_id = @iid AND order_status = 'SHIPPING';
             `);
 
-          // 5d. Tạo giao dịch thanh toán SUCCESS khớp amount_payable
           await pool.request()
             .input('iid', sql.Int, invoiceId)
             .input('mid', sql.Int, methodId)
