@@ -63,18 +63,35 @@ export const LOW_STOCK_THRESHOLD = 5;
 
 import { API_URL } from '../config/env';
 
-/**
- * Chuyển đổi đường dẫn ảnh (tương đối như /uploads/... hoặc tuyệt đối) thành URL hoàn chỉnh
- * để hiển thị chính xác trên giao diện (hỗ trợ cả POS, bảng sản phẩm, xem trước).
- */
-export function resolveImageUrl(src?: string | null): string {
-  if (!src) return '';
-  const trimmed = src.trim();
+function resolveSingleImageUrl(raw: string): string {
+  const trimmed = raw.trim();
   if (!trimmed) return '';
   if (trimmed.startsWith('http://') || trimmed.startsWith('https://') || trimmed.startsWith('data:')) {
     return trimmed;
   }
   const backendBase = API_URL.replace(/\/api\/v1\/?$/, '');
   return trimmed.startsWith('/') ? `${backendBase}${trimmed}` : `${backendBase}/${trimmed}`;
+}
+
+/**
+ * Tách danh sách nhiều đường dẫn ảnh (phân tách bằng dấu phẩy) thành mảng URL hoàn chỉnh.
+ * Giữ nguyên nếu là chuỗi data URL đơn lẻ.
+ */
+export function parseImageUrls(src?: string | null): string[] {
+  if (!src) return [];
+  const trimmed = src.trim();
+  if (!trimmed) return [];
+  if (trimmed.startsWith('data:')) return [trimmed];
+  return trimmed
+    .split(',')
+    .map((u) => resolveSingleImageUrl(u))
+    .filter(Boolean);
+}
+
+/**
+ * Chuyển đổi đường dẫn ảnh thành URL hoàn chỉnh (khi sản phẩm có nhiều ảnh, mặc định lấy ảnh đầu tiên).
+ */
+export function resolveImageUrl(src?: string | null): string {
+  return parseImageUrls(src)[0] ?? '';
 }
 

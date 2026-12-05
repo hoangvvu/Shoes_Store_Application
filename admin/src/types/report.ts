@@ -73,9 +73,10 @@ export interface LocationReport {
   orders: number;
   revenue: number;
   percentage: number;
+  years?: { [year: string]: number };
 }
 
-export type FinancialFilterMode = 'year' | 'quarter' | 'month' | 'range';
+export type FinancialFilterMode = 'year' | 'quarter' | 'month' | 'range' | '3years';
 
 export interface FinancialMatrixParams {
   mode?: FinancialFilterMode;
@@ -111,6 +112,7 @@ export interface EmployeeMatrixRow {
   q2: number;
   q3: number;
   q4: number;
+  years?: { [year: string]: number };
   total: number;
 }
 
@@ -135,6 +137,7 @@ export interface ProductMatrixRow {
   q2: number;
   q3: number;
   q4: number;
+  years?: { [year: string]: number };
   total: number;
 }
 

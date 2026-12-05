@@ -36,9 +36,19 @@ api.interceptors.response.use(
   async (error: AxiosError) => {
     const original = error.config as RetryConfig | undefined;
 
-    // Tự động thử kết nối sang URL dự phòng (ngrok <-> LAN IP) nếu lỗi mạng hoặc tunnel chưa bật
+    // Tự động thử kết nối sang URL dự phòng (ngrok <-> LAN IP) khi lỗi mạng, gateway (502/504)
+    // hoặc khi tunnel ngrok đang tắt (ngrok trả về trang HTML 404 thay vì JSON từ backend)
+    const contentType = String(error.response?.headers?.['content-type'] ?? '');
+    const isNgrokOfflineHtml =
+      error.response?.status === 404 &&
+      (contentType.includes('text/html') ||
+        (typeof error.response.data === 'string' && error.response.data.includes('<html')));
+
     const isNetworkOrGatewayError =
-      !error.response || error.response.status === 502 || error.response.status === 504;
+      !error.response ||
+      error.response.status === 502 ||
+      error.response.status === 504 ||
+      isNgrokOfflineHtml;
 
     if (original && isNetworkOrGatewayError) {
       const nextIdx = (original._fallbackIdx ?? 0) + 1;

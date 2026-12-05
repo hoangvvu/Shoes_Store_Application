@@ -973,6 +973,9 @@ async function main() {
   console.log('\nM15 – dữ liệu báo cáo thống kê 3 năm (2024–2026) × 4 quý:');
   await seedReports3Years(pool);
 
+  console.log('\nẢnh sản phẩm (backend/uploads):');
+  console.log(`  [image_url] đã gắn/cập nhật ảnh cho ${await seedProductImages(pool)} sản phẩm`);
+
   console.log('\n=== Xong ===');
   console.log('Web : admin / sales01 / warehouse01');
   console.log('Mobile: khach01 (giỏ test), khach02 (giỏ sản phẩm thật)');
@@ -1111,15 +1114,15 @@ async function seedReports3Years(pool) {
   };
 
   const EXTRA_PRODUCTS = [
-    { name: 'Nike Air Zoom Pegasus 40', brand: 'Nike', price: 3290000, code: 'NIK' },
-    { name: 'Nike Dunk Low Retro Panda', brand: 'Nike', price: 2950000, code: 'NIK' },
-    { name: 'Adidas Samba OG White Black', brand: 'Adidas', price: 2890000, code: 'ADI' },
-    { name: 'New Balance 550 White Green', brand: 'New Balance', price: 3150000, code: 'NBL' },
-    { name: 'Converse Run Star Hike', brand: 'Converse', price: 2450000, code: 'CON' },
+    { name: 'Nike Air Zoom Pegasus 40', brand: 'Nike', price: 3290000, code: 'NIK', imageUrl: PRODUCT_IMAGE_MAP['Nike Air Zoom Pegasus 40'] },
+    { name: 'Nike Dunk Low Retro Panda', brand: 'Nike', price: 2950000, code: 'NIK', imageUrl: PRODUCT_IMAGE_MAP['Nike Dunk Low Retro Panda'] },
+    { name: 'Adidas Samba OG White Black', brand: 'Adidas', price: 2890000, code: 'ADI', imageUrl: PRODUCT_IMAGE_MAP['Adidas Samba OG White Black'] },
+    { name: 'New Balance 550 White Green', brand: 'New Balance', price: 3150000, code: 'NBL', imageUrl: PRODUCT_IMAGE_MAP['New Balance 550 White Green'] },
+    { name: 'Converse Run Star Hike', brand: 'Converse', price: 2450000, code: 'CON', imageUrl: PRODUCT_IMAGE_MAP['Converse Run Star Hike'] },
   ];
   const fallbackImg = (await pool.request().query(`
     SELECT TOP 1 image_url FROM products WHERE image_url IS NOT NULL AND is_deleted = 0 ORDER BY product_id DESC
-  `)).recordset[0]?.image_url || null;
+  `)).recordset[0]?.image_url || '/uploads/1792999875558-Nike_Air_Force_1__07.jpg';
 
   for (let i = 0; i < EXTRA_PRODUCTS.length; i++) {
     const ep = EXTRA_PRODUCTS[i];
@@ -1132,7 +1135,7 @@ async function seedReports3Years(pool) {
         .input('cid', sql.Int, catIds[i % catIds.length])
         .input('bid', sql.Int, findBrandId(ep.brand, i))
         .input('pr', sql.Decimal(18, 2), ep.price)
-        .input('img', sql.VarChar(500), fallbackImg);
+        .input('img', sql.VarChar(500), ep.imageUrl || fallbackImg);
 
       let insertSql;
       if (hasProdSupCol && supIds.length > 0) {
@@ -1450,6 +1453,51 @@ async function seedReports3Years(pool) {
   `);
 
   console.log(`  [hoàn tất] ${activeEmployees.length} NV, ${realProducts.length} SP, ${customerAddressMap.length} KH (12 tỉnh), ${createdReceipts} phiếu nhập, ${createdInvoices} hóa đơn DELIVERED (2024–2026).`);
+}
+
+/* ============================================================================
+ * Ánh xạ ảnh sản phẩm sẵn có trong backend/uploads/ để mọi máy pull về & seed
+ * đều tự động hiển thị đầy đủ ảnh trên cả Admin Web và Mobile App.
+ * ============================================================================ */
+const PRODUCT_IMAGE_MAP = {
+  'Giày Test – Còn hàng': '/uploads/1793000039689-Women_s_Leather_Classic_Shoe_V.jpg',
+  'Giày Test – Sắp hết': '/uploads/1793000000229-download.jpg',
+  'Giày Test – Hết hàng': '/uploads/1793000068729-Timberland__Premium_6-Inch_Wat.jpg',
+  'Giày Test – Ngừng bán': '/uploads/1792390204956-sample_shoe.png',
+  'Nike Air Force 1 Low': '/uploads/1792999875558-Nike_Air_Force_1__07.jpg',
+  'Nike Air Max 270': '/uploads/1792999924609-Nike_Women_s_Air_Max_270_Sneak.jpg',
+  'Adidas Superstar': '/uploads/1792999693969-adidas_Superstar_II_for_Big_Ki.jpg',
+  'Adidas Ultra Boost 22': '/uploads/1792999733702-adidas_Ultraboost_22_-_Legacy_.jpg',
+  'Vans Old Skool': '/uploads/1792999958092-Mens_Shoes_-_Vans_Ua_Old_Skool.jpg',
+  'Converse Chuck Taylor All Star': '/uploads/1792999797562-converse.jpg',
+  'New Balance 574': '/uploads/1792999840314-New_Balance_574_White___Styler.jpg',
+  'Puma RS-X': '/uploads/1792999652161-Puma_Rs-X_Ice_Sneakers_-_White.jpg',
+  'Bitis VN Premium': '/uploads/1792992908367-hsm004801cam-7_d78e7e9261bf47f.webp',
+  'Giày Sandal Bitis': '/uploads/1795516895648-bem005100reu__3__a47d7bdf99194.webp',
+  'Giày Luyện Tập Nam Nike Hybrid RN': '/uploads/1795518202128-IV5066-600-1_540x.webp',
+  'Nike Air Zoom Pegasus 40': '/uploads/1793697212169-chaybo.jpg',
+  'Nike Dunk Low Retro Panda': '/uploads/1792999875558-Nike_Air_Force_1__07.jpg',
+  'Adidas Samba OG White Black': '/uploads/1792999693969-adidas_Superstar_II_for_Big_Ki.jpg',
+  'New Balance 550 White Green': '/uploads/1792999840314-New_Balance_574_White___Styler.jpg',
+  'Converse Run Star Hike': '/uploads/1792999797562-converse.jpg',
+};
+
+async function seedProductImages(pool) {
+  let updated = 0;
+  for (const [productName, imageUrl] of Object.entries(PRODUCT_IMAGE_MAP)) {
+    const r = await pool.request()
+      .input('name', sql.NVarChar(200), productName)
+      .input('img', sql.VarChar(500), imageUrl)
+      .query(`
+        UPDATE products
+        SET image_url = @img
+        WHERE product_name = @name
+          AND is_deleted = 0
+          AND (image_url IS NULL OR LTRIM(RTRIM(image_url)) = '')
+      `);
+    updated += r.rowsAffected[0] ?? 0;
+  }
+  return updated;
 }
 
 main().catch((err) => {
