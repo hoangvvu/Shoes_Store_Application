@@ -876,23 +876,24 @@ const EMPLOYEE_PROFILE = {
 const CUSTOMER_PROFILE_BY_USERNAME = {
   khach01: { gender: 'MALE', email: 'khach01@example.com', dob: '2000-05-20' },
   khach02: { gender: 'FEMALE', email: 'khach02@example.com', dob: '1997-02-14' },
-  // khach_locked: để trống toàn bộ
+  khach_locked: { gender: 'MALE', email: 'khach.locked@example.com', dob: '1999-09-09' },
 };
 
 // Khách không có tài khoản (nhận diện bằng SĐT) – đa dạng giới tính / tuổi / mức mua để thử bộ lọc
 const CUSTOMER_PROFILE_BY_PHONE = {
   '0910000001': { gender: 'FEMALE', dob: '2003-03-10', email: 'a01@example.com', spent: 3200000 },
-  '0910000002': { gender: 'MALE', dob: '1998-07-01', email: null, spent: 12500000 },
+  '0910000002': { gender: 'MALE', dob: '1998-07-01', email: 'a02@example.com', spent: 12500000 },
   '0910000003': { gender: 'FEMALE', dob: '1985-09-30', email: 'a03@example.com', spent: 25000000 },
   '0910000004': { gender: 'MALE', dob: '1979-01-15', email: 'a04@example.com', spent: 800000 },
-  '0910000005': { gender: 'OTHER', dob: '2008-12-25', email: null, spent: 0 },
+  '0910000005': { gender: 'OTHER', dob: '2008-12-25', email: 'a05@example.com', spent: 0 },
   '0910000006': { gender: 'FEMALE', dob: '1992-06-18', email: 'a06@example.com', spent: 7400000 },
-  '0910000007': { gender: 'MALE', dob: '1969-10-02', email: null, spent: 1900000 },
+  '0910000007': { gender: 'MALE', dob: '1969-10-02', email: 'a07@example.com', spent: 1900000 },
   '0910000008': { gender: 'FEMALE', dob: '2001-04-04', email: 'a08@example.com', spent: 5000000 },
   '0910000009': { gender: 'MALE', dob: '1995-11-11', email: 'a09@example.com', spent: 0 },
   '0910000011': { gender: 'FEMALE', dob: '1988-02-29', email: 'a11@example.com', spent: 4300000 },
   '0910000012': { gender: 'MALE', dob: '2005-08-08', email: 'a12@example.com', spent: 21000000 },
-  // 0900000005, 0910000010: để trống toàn bộ ("Chưa cung cấp")
+  '0900000005': { gender: 'FEMALE', dob: '1994-01-20', email: 'a00005@example.com', spent: 0 },
+  '0910000010': { gender: 'MALE', dob: '1990-12-12', email: 'a10@example.com', spent: 0 },
 };
 
 async function assertProfileColumns(pool) {

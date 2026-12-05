@@ -1,12 +1,7 @@
 import { query, sql, withTransaction } from '../config/database';
 import { AppError } from '../errors/AppError';
 import type { AuthUser } from '../types/express';
-import {
-  paymentMethodRepository,
-  paymentRepository,
-  refundRepository,
-} from '../repositories/payment.repository';
-import { notificationRepository } from '../repositories/notification.repository';
+import { paymentMethodRepository, paymentRepository } from '../repositories/payment.repository';
 
 // ─── Payment Methods ──────────────────────────────────────────────────────────
 
@@ -47,8 +42,7 @@ export const paymentService = {
     // Nếu là khách, service đơn hàng phải đã kiểm tra quyền sở hữu trước khi gọi đây.
     // Ở route này, chúng ta tin vào middleware requireRole đã làm đúng.
     const payments = await paymentRepository.listByInvoice(invoiceId);
-    const refunds = await refundRepository.listByInvoice(invoiceId);
-    return { invoiceId, payments, refunds };
+    return { invoiceId, payments };
   },
 
   /** M9 #2 – Nhân viên xác nhận đã thu tiền mặt (PENDING → SUCCESS). */
@@ -140,77 +134,6 @@ export const paymentService = {
     });
   },
 
-  // ─── Refunds ────────────────────────────────────────────────────────────────
-
-  /** M9 #9 – Nhân viên/Admin: tạo yêu cầu hoàn tiền (PENDING). */
-  async createRefund(user: AuthUser, paymentId: number, amount: number, reason: string) {
-    return withTransaction(async (tx) => {
-      const payment = await paymentRepository.findById(paymentId, tx);
-      if (!payment) throw AppError.notFound('Giao dịch không tồn tại');
-      if (payment.status !== 'SUCCESS')
-        throw AppError.badRequest('Chỉ hoàn tiền cho giao dịch đã thu thành công', 'NOT_SUCCESS');
-
-      // Kiểm tra tổng hoàn không vượt số đã thu
-      const refunded = await refundRepository.sumSuccessByPayment(paymentId, tx);
-      if (refunded + amount > Number(payment.amount)) {
-        throw AppError.badRequest(
-          `Tổng hoàn (${refunded + amount}) vượt số đã thu (${payment.amount})`,
-          'REFUND_EXCEEDS',
-        );
-      }
-
-      const refundId = await refundRepository.create({ paymentId, amount, reason }, tx);
-      return { refundId, paymentId, amount, reason, status: 'PENDING' };
-    });
-  },
-
-  /** M9 #9 – Nhân viên/Admin: xác nhận đã hoàn tiền xong (PENDING → SUCCESS). */
-  async completeRefund(user: AuthUser, refundId: number, transactionCode: string) {
-    const refund = await refundRepository.findById(refundId);
-    if (!refund) throw AppError.notFound('Yêu cầu hoàn tiền không tồn tại');
-    if (refund.status !== 'PENDING')
-      throw AppError.badRequest('Yêu cầu hoàn tiền không ở trạng thái chờ', 'INVALID_STATUS');
-
-    const processedBy = user.employeeId!;
-    await refundRepository.complete(refundId, transactionCode, processedBy);
-
-    // Tích hợp M13: Thông báo khi hoàn tiền thành công
-    try {
-      const info = await query<{ customerId: number; invoiceId: number }>(
-        `SELECT i.customer_id AS customerId, i.invoice_id AS invoiceId
-         FROM refunds r
-         JOIN payments p ON p.payment_id = r.payment_id
-         JOIN invoices i ON i.invoice_id = p.invoice_id
-         WHERE r.refund_id = @refundId`,
-        { refundId: [sql.Int, refundId] },
-      );
-      if (info.recordset[0]?.customerId) {
-        await notificationRepository.createForCustomer({
-          title: `Hoàn tiền thành công cho đơn hàng #${info.recordset[0].invoiceId}`,
-          content: `Yêu cầu hoàn tiền số tiền ${Number(refund.amount).toLocaleString('vi-VN')} đ cho đơn hàng #${info.recordset[0].invoiceId} đã được xử lý thành công. Mã giao dịch: ${transactionCode}`,
-          notificationType: 'ORDER',
-          linkUrl: `/orders/${info.recordset[0].invoiceId}`,
-          customerId: info.recordset[0].customerId,
-          createdByEmployeeId: processedBy,
-        });
-      }
-    } catch {}
-
-    return { refundId, status: 'SUCCESS', transactionCode };
-  },
-
-  /** Admin: từ chối yêu cầu hoàn tiền. */
-  async rejectRefund(user: AuthUser, refundId: number, reason: string) {
-    const refund = await refundRepository.findById(refundId);
-    if (!refund) throw AppError.notFound('Yêu cầu hoàn tiền không tồn tại');
-    if (refund.status !== 'PENDING')
-      throw AppError.badRequest('Yêu cầu hoàn tiền không ở trạng thái chờ', 'INVALID_STATUS');
-
-    const processedBy = user.employeeId!;
-    await refundRepository.reject(refundId, reason, processedBy);
-    return { refundId, status: 'REJECTED' };
-  },
-
   /** Job định kỳ: đánh dấu PENDING quá hạn → FAILED (gọi từ cron/timer). */
   async expirePendingPayments(thresholdMinutes = 30) {
     const count = await paymentRepository.expirePending(thresholdMinutes);
@@ -224,7 +147,5 @@ invalidateAfter(paymentService, {
   reviewProof: ['orders'],
   handleWebhook: ['orders'],
   retryPay: ['orders'],
-  completeRefund: ['orders'],
-  rejectRefund: ['orders'],
   expirePendingPayments: ['orders'],
 });

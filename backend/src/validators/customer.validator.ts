@@ -33,12 +33,34 @@ const optionalProfile = {
   email: emailField.nullable().optional(),
 };
 
+/** Tài khoản đăng nhập của khách — cùng quy tắc với web admin (utils/validation) và mobile. */
+export const accountSchema = z.object({
+  username: z
+    .string({ required_error: 'Vui lòng nhập tên đăng nhập' })
+    .trim()
+    .min(4, 'Tên đăng nhập phải từ 4 đến 50 ký tự')
+    .max(50, 'Tên đăng nhập phải từ 4 đến 50 ký tự')
+    .regex(/^[A-Za-z0-9_-]+$/, 'Tên đăng nhập chỉ gồm chữ cái, số, dấu _ hoặc -, không khoảng trắng'),
+  password: z
+    .string({ required_error: 'Vui lòng nhập mật khẩu' })
+    .min(8, 'Mật khẩu tối thiểu 8 ký tự')
+    .max(72, 'Mật khẩu tối đa 72 ký tự')
+    .regex(/[A-Z]/, 'Mật khẩu phải có chữ hoa')
+    .regex(/[a-z]/, 'Mật khẩu phải có chữ thường')
+    .regex(/\d/, 'Mật khẩu phải có chữ số'),
+});
+
 export const createCustomerSchema = z.object({
   lastName: lastNameField,
   firstName: firstNameField,
   phone: phoneField,
   ...optionalProfile,
+  /** Không bắt buộc: có thì tạo luôn tài khoản đăng nhập cho khách. */
+  account: accountSchema.optional(),
 });
+
+/** Tạo tài khoản cho khách đã có sẵn (đang "Tại quầy"). */
+export const createCustomerAccountSchema = accountSchema;
 
 export const updateCustomerSchema = z
   .object({
@@ -51,4 +73,5 @@ export const updateCustomerSchema = z
 
 export type CustomerListQuery = z.infer<typeof customerListQuery>;
 export type CreateCustomerInput = z.infer<typeof createCustomerSchema>;
+export type CreateCustomerAccountInput = z.infer<typeof createCustomerAccountSchema>;
 export type UpdateCustomerInput = z.infer<typeof updateCustomerSchema>;

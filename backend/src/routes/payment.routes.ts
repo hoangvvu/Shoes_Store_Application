@@ -8,12 +8,9 @@ import { asyncHandler as h } from '../utils/asyncHandler';
 import { idParam } from '../validators/common';
 import {
   bankWebhookSchema,
-  completeRefundSchema,
   confirmCashSchema,
   createMethodSchema,
-  createRefundSchema,
   momoWebhookSchema,
-  rejectRefundSchema,
   reviewProofSchema,
   retryPaySchema,
   setMethodActiveSchema,
@@ -58,14 +55,3 @@ paymentsRouter.post('/:id/review', requireRole(SALES, ADMIN), id, validate(revie
 export const webhookRouter = Router();
 webhookRouter.post('/momo', validate(momoWebhookSchema), h(c.webhookMomo));
 webhookRouter.post('/bank', validate(bankWebhookSchema), h(c.webhookBank));
-
-// ─── /api/v1/refunds ─────────────────────────────────────────────────────────
-export const refundsRouter = Router();
-refundsRouter.use(authenticate);
-
-/** POST /refunds                  – NV/Admin tạo yêu cầu hoàn */
-refundsRouter.post('/', requireRole(SALES, ADMIN), validate(createRefundSchema), h(c.createRefund));
-/** PATCH /refunds/:id/complete    – NV/Admin xác nhận đã hoàn xong */
-refundsRouter.patch('/:id/complete', requireRole(SALES, ADMIN), id, validate(completeRefundSchema), h(c.completeRefund));
-/** PATCH /refunds/:id/reject      – Admin từ chối */
-refundsRouter.patch('/:id/reject', requireRole(ADMIN), id, validate(rejectRefundSchema), h(c.rejectRefund));

@@ -9,12 +9,7 @@ import favoriteRoutes from './favorite.routes';
 import invoiceRoutes from './invoice.routes';
 import meRoutes from './me.routes';
 import orderRoutes, { myOrdersRouter, posRouter } from './order.routes';
-import {
-  paymentMethodRouter,
-  paymentsRouter,
-  refundsRouter,
-  webhookRouter,
-} from './payment.routes';
+import { paymentMethodRouter, paymentsRouter, webhookRouter } from './payment.routes';
 import { productRouter, variantRouter } from './product.routes';
 import receiptRoutes from './receipt.routes';
 import reportRoutes from './report.routes';
@@ -60,7 +55,6 @@ router.use('/pos', posRouter);
 router.use('/payment-methods', paymentMethodRouter);
 router.use('/payments', paymentsRouter);
 router.use('/webhooks', webhookRouter);
-router.use('/refunds', refundsRouter);
 router.use('/uploads', uploadRoutes);
 router.use('/banners', bannerRoutes);
 router.use('/promotions', promotionsRouter);

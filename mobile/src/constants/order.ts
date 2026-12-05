@@ -35,6 +35,4 @@ export const PAYMENT_STATUS_LABEL: Record<string, string> = {
   UNPAID: 'Chưa thanh toán',
   PARTIALLY_PAID: 'Thanh toán một phần',
   PAID: 'Đã thanh toán',
-  PARTIALLY_REFUNDED: 'Hoàn tiền một phần',
-  REFUNDED: 'Đã hoàn tiền',
 };

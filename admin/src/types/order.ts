@@ -15,8 +15,6 @@ export interface OrderListItem {
   paymentStatus: string;
   /** Tổng tiền đã thu (giao dịch SUCCESS). */
   paidAmount: number;
-  /** Tổng tiền đã hoàn (refunds SUCCESS). */
-  refundedAmount: number;
 }
 
 export interface OrderLine {
@@ -53,19 +51,6 @@ export interface OrderPayment {
   proofUrl?: string | null;
 }
 
-export interface OrderRefund {
-  refundId: number;
-  paymentId: number;
-  methodName: string;
-  amount: number;
-  status: 'PENDING' | 'SUCCESS' | 'FAILED';
-  reason: string;
-  transactionCode: string | null;
-  requestedAt: string;
-  completedAt: string | null;
-  processedByName: string | null;
-}
-
 export interface OrderDetail extends OrderListItem {
   customerPhone: string | null;
   customerAddress: string | null;
@@ -75,14 +60,11 @@ export interface OrderDetail extends OrderListItem {
   promotionName: string | null;
   voucherCode: string | null;
   note: string | null;
-  refunds: OrderRefund[];
   items: OrderLine[];
   history: OrderHistory[];
   payments: OrderPayment[];
   canCancel: boolean;
   canEdit: boolean;
-  /** Chỉ có sau khi hủy: đơn đã thu tiền, cần tạo hoàn tiền ở module Thanh toán. */
-  refundRequired?: boolean;
 }
 
 export interface OrderListParams {
@@ -97,14 +79,12 @@ export interface OrderListParams {
 
 /* ===================== Hóa đơn (M8) ===================== */
 
-/** Loại hóa đơn: hoàn thành (đã giao + đã thanh toán), hoàn tiền một phần, đã hoàn tiền. */
-export type InvoiceType = 'COMPLETED' | 'PARTIALLY_REFUNDED' | 'REFUNDED';
+/** Loại hóa đơn: hoàn thành (đã giao + đã thanh toán). */
+export type InvoiceType = 'COMPLETED';
 
 export interface InvoiceSummary {
   count: number;
   paidTotal: number;
-  refundedTotal: number;
-  netTotal: number;
 }
 
 export interface InvoiceListParams {

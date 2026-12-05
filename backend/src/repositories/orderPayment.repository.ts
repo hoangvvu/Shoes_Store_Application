@@ -4,7 +4,7 @@ import type { PaymentMethodRow } from '../types/orderPayment.types';
 /** Giữ re-export để các file cũ import kiểu từ repository vẫn chạy; có thể bỏ sau khi đổi import. */
 export type { PaymentMethodRow } from '../types/orderPayment.types';
 
-/** Phần thanh toán mà luồng đơn hàng cần (tạo PENDING / ghi SUCCESS khi POS). Xác nhận, hoàn tiền thuộc M9. */
+/** Phần thanh toán mà luồng đơn hàng cần (tạo PENDING / ghi SUCCESS khi POS). Xác nhận thanh toán thuộc M9. */
 export const orderPaymentRepository = {
   async findMethod(code: string, exec?: Executor): Promise<PaymentMethodRow | null> {
     const r = await query<PaymentMethodRow>(
@@ -88,27 +88,5 @@ export const orderPaymentRepository = {
       exec,
     );
     return r.recordset;
-  },
-
-  /** Các lần hoàn tiền của đơn (M9 ghi vào bảng refunds); hiển thị trong chi tiết hóa đơn. */
-  async listRefundsByInvoice(invoiceId: number, exec?: Executor) {
-    const r = await query<{
-      refundId: number; paymentId: number; methodName: string; amount: number; status: string;
-      reason: string; transactionCode: string | null; requestedAt: Date; completedAt: Date | null;
-      processedByName: string | null;
-    }>(
-      `SELECT rf.refund_id AS refundId, rf.payment_id AS paymentId, m.method_name AS methodName, rf.amount, rf.status,
-              rf.reason, rf.transaction_code AS transactionCode, rf.requested_at AS requestedAt, rf.completed_at AS completedAt,
-              NULLIF(LTRIM(RTRIM(CONCAT(e.last_name, N' ', e.first_name))), N'') AS processedByName
-       FROM refunds rf
-       JOIN payments p ON p.payment_id = rf.payment_id
-       JOIN payment_methods m ON m.method_id = rf.method_id
-       LEFT JOIN employees e ON e.employee_id = rf.processed_by
-       WHERE p.invoice_id = @invoiceId AND rf.is_deleted = 0
-       ORDER BY rf.refund_id`,
-      { invoiceId: [sql.Int, invoiceId] },
-      exec,
-    );
-    return r.recordset.map((x) => ({ ...x, amount: Number(x.amount) }));
   },
 };

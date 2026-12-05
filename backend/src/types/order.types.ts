@@ -13,18 +13,13 @@ export interface OrderListRow {
   amountPayable: number;
   paymentStatus: string;
   paidAmount: number;
-  refundedAmount: number;
 }
 
 export interface InvoiceSummary {
   /** Số hóa đơn khớp bộ lọc. */
   count: number;
-  /** Tổng tiền đã thu. */
+  /** Tổng tiền đã thu (doanh thu). */
   paidTotal: number;
-  /** Tổng tiền đã hoàn. */
-  refundedTotal: number;
-  /** Doanh thu thực = đã thu - đã hoàn. */
-  netTotal: number;
 }
 
 export interface OrderRow extends OrderListRow {
@@ -86,8 +81,8 @@ export interface ListFilter {
   customerId?: number;
   employeeId?: number;
   q?: string;
-  /** Chỉ lấy hóa đơn: 'ANY' = đã hoàn thành+đã thanh toán hoặc đã hoàn tiền; hoặc một loại cụ thể. */
-  invoice?: 'ANY' | 'COMPLETED' | 'PARTIALLY_REFUNDED' | 'REFUNDED';
+  /** Chỉ lấy hóa đơn (đã giao + đã thanh toán đủ). */
+  invoice?: 'ANY' | 'COMPLETED';
   page: number;
   size: number;
 }

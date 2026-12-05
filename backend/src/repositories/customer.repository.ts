@@ -33,7 +33,10 @@ export const customerRepository = {
       maxPurchased: [sql.Decimal(18, 2), f.maxPurchased ?? null],
     };
     const accountExists = `EXISTS (SELECT 1 FROM users u WHERE u.customer_id = c.customer_id AND u.is_deleted = 0)`;
+    // Loại bản ghi của nhân sự (cùng SĐT với một nhân viên) khỏi danh sách khách hàng
+    const notStaff = `NOT EXISTS (SELECT 1 FROM employees e WHERE e.phone = c.phone)`;
     const where = `c.is_deleted = 0
+      AND ${notStaff}
       AND (@pattern IS NULL OR ${unaccent(FULL_NAME)} LIKE @pattern ESCAPE '\\' OR ${unaccent('c.phone')} LIKE @pattern ESCAPE '\\' OR ${unaccent('c.email')} LIKE @pattern ESCAPE '\\')
       AND (@gender IS NULL OR c.gender = @gender)
       AND (@noGender = 0 OR c.gender IS NULL)

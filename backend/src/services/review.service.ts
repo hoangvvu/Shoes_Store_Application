@@ -1,6 +1,6 @@
 import { withTransaction } from '../config/database';
 import { ROLES } from '../constants/auth.constant';
-import { DEFAULT_REVIEW_STATUS, REVIEW_RATE_LIMIT_PER_HOUR, type ReviewStatus } from '../constants/review.constant';
+import { REVIEW_RATE_LIMIT_PER_HOUR, type ReviewStatus } from '../constants/review.constant';
 import { AppError } from '../errors/AppError';
 import { reviewRepository, type ReplyRow, type ReviewRow } from '../repositories/review.repository';
 import { reviewNotificationRepository } from '../repositories/reviewNotification.repository';
@@ -71,7 +71,7 @@ export const reviewService = {
             rating: input.rating,
             comment: input.comment?.trim() || null,
             imageUrl: input.imageUrl ?? null,
-            status: DEFAULT_REVIEW_STATUS,
+            status: 'APPROVED' as ReviewStatus, // hiển thị ngay, không qua bước duyệt
           },
           tx,
         );

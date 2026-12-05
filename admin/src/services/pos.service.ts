@@ -14,8 +14,16 @@ export const posService = {
     return data;
   },
   /** Backend tính giá, khuyến mãi, voucher, kiểm tồn; không ghi gì vào CSDL. */
-  async preview(items: { variantId: number; quantity: number }[], voucherCode?: string): Promise<PosPreview> {
-    const { data } = await api.post<PosPreview>('/pos/preview', { items, voucherCode: voucherCode || undefined });
+  async preview(
+    items: { variantId: number; quantity: number }[],
+    voucherCode?: string,
+    customerId?: number,
+  ): Promise<PosPreview> {
+    const { data } = await api.post<PosPreview>('/pos/preview', {
+      items,
+      voucherCode: voucherCode || undefined,
+      customerId: customerId || undefined,
+    });
     return data;
   },
   /** `idempotencyKey` giữ nguyên khi thử lại cùng một lần thanh toán để backend không tạo trùng hóa đơn. */

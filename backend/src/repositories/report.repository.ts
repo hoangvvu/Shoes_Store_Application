@@ -7,7 +7,6 @@ import type {
   InventoryMovementRow,
   TopCustomerRow,
   EmployeeSalesRow,
-  ReturnRateRow,
   LocationReportRow,
   FinancialFilterMode,
   FinancialMatrixReport,
@@ -24,7 +23,6 @@ export type {
   InventoryMovementRow,
   TopCustomerRow,
   EmployeeSalesRow,
-  ReturnRateRow,
   LocationReportRow,
   FinancialFilterMode,
   FinancialMatrixReport,
@@ -74,27 +72,7 @@ export const reportRepository = {
       exec,
     );
 
-    const refundRes = await query<{ period: string; refunded: number }>(
-      `SELECT
-         FORMAT(r.completed_at AT TIME ZONE 'UTC' AT TIME ZONE 'SE Asia Standard Time', @fmt) AS period,
-         ISNULL(SUM(r.amount), 0) AS refunded
-       FROM refunds r
-       WHERE r.status = 'SUCCESS' AND r.is_deleted = 0
-         AND r.completed_at >= @from AND r.completed_at <= @to
-       GROUP BY FORMAT(r.completed_at AT TIME ZONE 'UTC' AT TIME ZONE 'SE Asia Standard Time', @fmt)`,
-      {
-        fmt: [sql.VarChar(10), fmt],
-        from: [sql.DateTime2, fromDate],
-        to: [sql.DateTime2, toDate],
-      },
-      exec,
-    );
-
-    const refundMap = new Map(refundRes.recordset.map((r) => [r.period, Number(r.refunded)]));
-    const allPeriods = new Set([
-      ...invoiceRes.recordset.map((r) => r.period),
-      ...refundRes.recordset.map((r) => r.period),
-    ]);
+    const allPeriods = new Set(invoiceRes.recordset.map((r) => r.period));
 
     // Khi nhóm theo ngày trong khoảng <= 31 ngày (vd: 7 ngày gần nhất), luôn điền đủ từng ngày (kể cả ngày 0 đ)
     if (groupBy === 'day') {
@@ -116,13 +94,11 @@ export const reportRepository = {
       const inv = invMap.get(period);
       const orders = inv ? Number(inv.orders) : 0;
       const grossRevenue = inv ? Number(inv.grossRevenue) : 0;
-      const refunded = refundMap.get(period) ?? 0;
       return {
         period,
         orders,
         grossRevenue,
-        refunded,
-        netRevenue: grossRevenue - refunded,
+        netRevenue: grossRevenue, // không còn hoàn tiền: doanh thu thuần = doanh thu gộp
       };
     });
   },
@@ -364,65 +340,7 @@ export const reportRepository = {
     }));
   },
 
-  async getReturns(
-    from: string,
-    to: string,
-    exec?: Executor,
-  ): Promise<ReturnRateRow[]> {
-    const fromDate = new Date(`${from}T00:00:00.000Z`);
-    const toDate = new Date(`${to}T23:59:59.999Z`);
-
-    const r = await query<ReturnRateRow>(
-      `SELECT
-         p.product_id AS productId,
-         p.product_name AS productName,
-         ISNULL(s.soldQuantity, 0) AS soldQuantity,
-         ISNULL(r.returnedQuantity, 0) AS returnedQuantity,
-         ISNULL(r.returnedValue, 0) AS returnedValue
-       FROM products p
-       OUTER APPLY (
-         SELECT SUM(d.quantity) AS soldQuantity
-         FROM invoice_details d
-         JOIN invoices i ON i.invoice_id = d.invoice_id
-         JOIN product_variants v ON v.variant_id = d.variant_id
-         WHERE v.product_id = p.product_id AND i.order_status = 'DELIVERED' AND i.is_deleted = 0
-           AND i.invoice_date >= @from AND i.invoice_date <= @to
-       ) s
-       OUTER APPLY (
-         SELECT SUM(ri.quantity) AS returnedQuantity,
-                SUM(ri.quantity * d.sale_price) AS returnedValue
-         FROM return_items ri
-         JOIN [returns] ret ON ret.return_id = ri.return_id
-         JOIN product_variants v ON v.variant_id = ri.variant_id
-         JOIN invoice_details d ON d.invoice_id = ret.invoice_id AND d.variant_id = ri.variant_id
-         WHERE v.product_id = p.product_id AND ret.status = 'RECEIVED' AND ret.is_deleted = 0
-           AND ret.requested_at >= @from AND ret.requested_at <= @to
-       ) r
-       WHERE p.is_deleted = 0 AND (s.soldQuantity > 0 OR r.returnedQuantity > 0)
-       ORDER BY returnedQuantity DESC, soldQuantity DESC`,
-      {
-        from: [sql.DateTime2, fromDate],
-        to: [sql.DateTime2, toDate],
-      },
-      exec,
-    );
-
-    return r.recordset.map((row) => {
-      const soldQuantity = Number(row.soldQuantity);
-      const returnedQuantity = Number(row.returnedQuantity);
-      const returnedValue = Number(row.returnedValue);
-      const ratePercent = soldQuantity > 0 ? Math.round((returnedQuantity / soldQuantity) * 1000) / 10 : 0;
-      return {
-        ...row,
-        soldQuantity,
-        returnedQuantity,
-        returnedValue,
-        ratePercent,
-      };
-    });
-  },
-
-  /** 1. Thống kê theo địa điểm (Tỉnh/Thành phố mua hàng nhiều nhất, kèm chi tiết 3 năm) */
+  /** 1. Thống kê theo địa điểm (Tỉnh/Thành phố mua hàng nhiều nhất) */
   async getLocationReport(
     from: string,
     to: string,
@@ -599,22 +517,13 @@ export const reportRepository = {
       const startMonth = (qNum - 1) * 3 + 1;
       const months = [startMonth, startMonth + 1, startMonth + 2];
 
-      const [revRes, refRes, expRes] = await Promise.all([
+      const [revRes, expRes] = await Promise.all([
         query<{ m: number; val: number }>(
           `SELECT MONTH(i.invoice_date) AS m, ISNULL(SUM(i.amount_payable), 0) AS val
            FROM invoices i
            WHERE i.order_status = 'DELIVERED' AND i.is_deleted = 0
              AND YEAR(i.invoice_date) = @year AND DATEPART(QUARTER, i.invoice_date) = @q
            GROUP BY MONTH(i.invoice_date)`,
-          { year: [sql.Int, year], q: [sql.Int, qNum] },
-          exec,
-        ),
-        query<{ m: number; val: number }>(
-          `SELECT MONTH(r.completed_at) AS m, ISNULL(SUM(r.amount), 0) AS val
-           FROM refunds r
-           WHERE r.status = 'SUCCESS' AND r.is_deleted = 0
-             AND YEAR(r.completed_at) = @year AND DATEPART(QUARTER, r.completed_at) = @q
-           GROUP BY MONTH(r.completed_at)`,
           { year: [sql.Int, year], q: [sql.Int, qNum] },
           exec,
         ),
@@ -630,10 +539,9 @@ export const reportRepository = {
       ]);
 
       const revMap = new Map(revRes.recordset.map((r) => [r.m, Number(r.val)]));
-      const refMap = new Map(refRes.recordset.map((r) => [r.m, Number(r.val)]));
       const expMap = new Map(expRes.recordset.map((r) => [r.m, Number(r.val)]));
 
-      const revValues = months.map((m) => (revMap.get(m) ?? 0) - (refMap.get(m) ?? 0));
+      const revValues = months.map((m) => revMap.get(m) ?? 0);
       const expValues = months.map((m) => expMap.get(m) ?? 0);
 
       return {
@@ -650,22 +558,13 @@ export const reportRepository = {
       const weekBucketExpr = (col: string) =>
         `CASE WHEN DAY(${col}) <= 7 THEN 1 WHEN DAY(${col}) <= 14 THEN 2 WHEN DAY(${col}) <= 21 THEN 3 ELSE 4 END`;
 
-      const [revRes, refRes, expRes] = await Promise.all([
+      const [revRes, expRes] = await Promise.all([
         query<{ w: number; val: number }>(
           `SELECT ${weekBucketExpr('i.invoice_date')} AS w, ISNULL(SUM(i.amount_payable), 0) AS val
            FROM invoices i
            WHERE i.order_status = 'DELIVERED' AND i.is_deleted = 0
              AND YEAR(i.invoice_date) = @year AND MONTH(i.invoice_date) = @m
            GROUP BY ${weekBucketExpr('i.invoice_date')}`,
-          { year: [sql.Int, year], m: [sql.Int, mNum] },
-          exec,
-        ),
-        query<{ w: number; val: number }>(
-          `SELECT ${weekBucketExpr('r.completed_at')} AS w, ISNULL(SUM(r.amount), 0) AS val
-           FROM refunds r
-           WHERE r.status = 'SUCCESS' AND r.is_deleted = 0
-             AND YEAR(r.completed_at) = @year AND MONTH(r.completed_at) = @m
-           GROUP BY ${weekBucketExpr('r.completed_at')}`,
           { year: [sql.Int, year], m: [sql.Int, mNum] },
           exec,
         ),
@@ -681,11 +580,10 @@ export const reportRepository = {
       ]);
 
       const revMap = new Map(revRes.recordset.map((r) => [r.w, Number(r.val)]));
-      const refMap = new Map(refRes.recordset.map((r) => [r.w, Number(r.val)]));
       const expMap = new Map(expRes.recordset.map((r) => [r.w, Number(r.val)]));
 
       const weeks = [1, 2, 3, 4];
-      const revValues = weeks.map((w) => (revMap.get(w) ?? 0) - (refMap.get(w) ?? 0));
+      const revValues = weeks.map((w) => revMap.get(w) ?? 0);
       const expValues = weeks.map((w) => expMap.get(w) ?? 0);
 
       return {
@@ -703,22 +601,13 @@ export const reportRepository = {
       const diffDays = Math.max(1, Math.round((toDate.getTime() - fromDate.getTime()) / 86400000) + 1);
       const fmt = diffDays <= 14 ? 'yyyy-MM-dd' : 'yyyy-MM';
 
-      const [revRes, refRes, expRes] = await Promise.all([
+      const [revRes, expRes] = await Promise.all([
         query<{ p: string; val: number }>(
           `SELECT FORMAT(i.invoice_date, @fmt) AS p, ISNULL(SUM(i.amount_payable), 0) AS val
            FROM invoices i
            WHERE i.order_status = 'DELIVERED' AND i.is_deleted = 0
              AND i.invoice_date >= @from AND i.invoice_date <= @to
            GROUP BY FORMAT(i.invoice_date, @fmt)`,
-          { fmt: [sql.VarChar(10), fmt], from: [sql.DateTime2, fromDate], to: [sql.DateTime2, toDate] },
-          exec,
-        ),
-        query<{ p: string; val: number }>(
-          `SELECT FORMAT(r.completed_at, @fmt) AS p, ISNULL(SUM(r.amount), 0) AS val
-           FROM refunds r
-           WHERE r.status = 'SUCCESS' AND r.is_deleted = 0
-             AND r.completed_at >= @from AND r.completed_at <= @to
-           GROUP BY FORMAT(r.completed_at, @fmt)`,
           { fmt: [sql.VarChar(10), fmt], from: [sql.DateTime2, fromDate], to: [sql.DateTime2, toDate] },
           exec,
         ),
@@ -733,43 +622,18 @@ export const reportRepository = {
         ),
       ]);
 
-      const periodSet = new Set([
-        ...revRes.recordset.map((r) => r.p),
-        ...refRes.recordset.map((r) => r.p),
-        ...expRes.recordset.map((r) => r.p),
-      ]);
-
-      // Điền đủ toàn bộ các tháng/ngày liên tiếp trong khoảng [from, to] để 3, 6, 9 tháng luôn đủ cột
-      if (fmt === 'yyyy-MM') {
-        let curY = fromDate.getUTCFullYear();
-        let curM = fromDate.getUTCMonth() + 1;
-        const endY = toDate.getUTCFullYear();
-        const endM = toDate.getUTCMonth() + 1;
-        let guard = 0;
-        while ((curY < endY || (curY === endY && curM <= endM)) && guard < 36) {
-          periodSet.add(`${curY}-${String(curM).padStart(2, '0')}`);
-          curM += 1;
-          if (curM > 12) {
-            curM = 1;
-            curY += 1;
-          }
-          guard += 1;
-        }
-      } else if (diffDays <= 14) {
-        for (let i = 0; i < diffDays; i++) {
-          const d = new Date(fromDate.getTime() + i * 86400000);
-          periodSet.add(d.toISOString().slice(0, 10));
-        }
-      }
-
-      const periods = Array.from(periodSet).sort();
+      const periods = Array.from(
+        new Set([
+          ...revRes.recordset.map((r) => r.p),
+          ...expRes.recordset.map((r) => r.p),
+        ]),
+      ).sort();
 
       const finalPeriods = periods.length > 0 ? periods : [ `${opts.from} → ${opts.to}` ];
       const revMap = new Map(revRes.recordset.map((r) => [r.p, Number(r.val)]));
-      const refMap = new Map(refRes.recordset.map((r) => [r.p, Number(r.val)]));
       const expMap = new Map(expRes.recordset.map((r) => [r.p, Number(r.val)]));
 
-      const revValues = finalPeriods.map((p) => (revMap.get(p) ?? 0) - (refMap.get(p) ?? 0));
+      const revValues = finalPeriods.map((p) => revMap.get(p) ?? 0);
       const expValues = finalPeriods.map((p) => expMap.get(p) ?? 0);
 
       return {
@@ -784,20 +648,12 @@ export const reportRepository = {
     }
 
     // Mặc định mode = 'year' (Q1, Q2, Q3, Q4)
-    const [revRes, refRes, expRes] = await Promise.all([
+    const [revRes, expRes] = await Promise.all([
       query<{ q: number; revenue: number }>(
         `SELECT DATEPART(QUARTER, i.invoice_date) AS q, ISNULL(SUM(i.amount_payable), 0) AS revenue
          FROM invoices i
          WHERE i.order_status = 'DELIVERED' AND i.is_deleted = 0 AND YEAR(i.invoice_date) = @year
          GROUP BY DATEPART(QUARTER, i.invoice_date)`,
-        { year: [sql.Int, year] },
-        exec,
-      ),
-      query<{ q: number; refunded: number }>(
-        `SELECT DATEPART(QUARTER, r.completed_at) AS q, ISNULL(SUM(r.amount), 0) AS refunded
-         FROM refunds r
-         WHERE r.status = 'SUCCESS' AND r.is_deleted = 0 AND YEAR(r.completed_at) = @year
-         GROUP BY DATEPART(QUARTER, r.completed_at)`,
         { year: [sql.Int, year] },
         exec,
       ),
@@ -814,9 +670,6 @@ export const reportRepository = {
     const revMap: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
     revRes.recordset.forEach((r) => {
       revMap[r.q] = Number(r.revenue);
-    });
-    refRes.recordset.forEach((r) => {
-      revMap[r.q] = (revMap[r.q] ?? 0) - Number(r.refunded);
     });
 
     const expMap: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };

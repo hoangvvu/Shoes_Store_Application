@@ -29,23 +29,6 @@ export interface Payment {
 export interface PaymentStatusResult {
   invoiceId: number;
   payments: Payment[];
-  refunds: Refund[];
-}
-
-// ─── Refunds ─────────────────────────────────────────────────────────────────
-
-export type RefundStatus = 'PENDING' | 'SUCCESS' | 'REJECTED';
-
-export interface Refund {
-  refundId: number;
-  paymentId: number;
-  amount: number;
-  reason: string;
-  status: RefundStatus;
-  transactionCode: string | null;
-  processedAt: string | null;
-  processedBy: number | null;
-  createdAt: string;
 }
 
 // ─── Retry Pay ────────────────────────────────────────────────────────────────

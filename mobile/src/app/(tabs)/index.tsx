@@ -26,11 +26,12 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { resolveProductImage } from '@/components/ProductDetailModal';
 import { useAuthUser } from '@/hooks/useAuth';
+import { useUnreadBadge } from '@/hooks/useUnreadBadge';
 import { bannerService } from '@/services/banner.service';
-import { notificationService } from '@/services/notification.service';
 import { productService } from '@/services/product.service';
 import { useCartStore } from '@/store/useCartStore';
 import { useFavoriteStore } from '@/store/useFavoriteStore';
+import { useNotificationStore } from '@/store/useNotificationStore';
 import { colors, radius, shadows } from '@/theme';
 import type { Banner } from '@/types/banner';
 import type { ProductListItem } from '@/types/product';
@@ -103,15 +104,13 @@ export default function HomeScreen() {
   const [search, setSearch] = useState('');
   const [activeBannerIdx, setActiveBannerIdx] = useState(0);
   const [banners, setBanners] = useState<Banner[]>([]);
-  const [unreadCount, setUnreadCount] = useState<number>(0);
+  // Số chưa đọc lấy từ store, tự cập nhật (polling) — không dùng state riêng nữa
+  const unreadCount = useUnreadBadge();
 
   const bannerScrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
 
   const fetchUnread = useCallback(() => {
-    notificationService
-      .getUnreadCount()
-      .then(setUnreadCount)
-      .catch(() => {});
+    void useNotificationStore.getState().refresh();
   }, []);
 
   const loadBanners = useCallback(async () => {

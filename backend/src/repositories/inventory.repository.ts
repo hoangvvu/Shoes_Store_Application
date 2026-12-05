@@ -149,7 +149,7 @@ export const inventoryRepository = {
       `SELECT l.transaction_id AS transactionId, l.transaction_type AS transactionType,
               l.quantity_change AS quantityChange, l.stock_before AS stockBefore, l.stock_after AS stockAfter,
               l.reason, l.created_at AS createdAt, l.purchase_receipt_id AS purchaseReceiptId,
-              l.invoice_id AS invoiceId, l.return_id AS returnId,
+              l.invoice_id AS invoiceId,
               COALESCE(NULLIF(LTRIM(RTRIM(CONCAT(e.last_name, N' ', e.first_name))), N''), u.username) AS createdByName
        FROM inventory_transactions l
        LEFT JOIN users u ON u.user_id = l.created_by

@@ -8,7 +8,6 @@ import { QrPaymentCard } from '@/components/QrPaymentCard';
 import { StatusBadge } from '@/components/StatusBadge';
 import { PAYMENT_STATUS_LABEL, STATUS_LABEL } from '@/constants/order';
 import { orderService } from '@/services/order.service';
-import { useCartStore } from '@/store/useCartStore';
 import { colors, radius } from '@/theme';
 import type { OrderDetail } from '@/types/order';
 import { formatDateTime } from '@/utils/datetime';
@@ -85,24 +84,9 @@ export default function OrderDetailScreen() {
     ]);
   }
 
-  async function reorder() {
-    setBusy(true);
-    try {
-      const res = await orderService.reorder(orderId);
-      await useCartStore.getState().refresh();
-      const lines = [
-        ...res.added.map((a) => `• ${a.productName}: ${a.quantity}${a.quantity < a.requested ? ` (chỉ còn ${a.quantity}/${a.requested})` : ''}`),
-        ...res.skipped.map((s) => `• ${s.productName}: bỏ qua (${s.reason})`),
-      ];
-      Alert.alert(res.added.length ? 'Đã thêm vào giỏ' : 'Không thể mua lại', lines.join('\n'), [
-        { text: 'Đóng', style: 'cancel' },
-        ...(res.added.length ? [{ text: 'Xem giỏ hàng', onPress: () => router.push('/(tabs)/cart') }] : []),
-      ]);
-    } catch (e) {
-      Alert.alert('Lỗi', getErrorMessage(e));
-    } finally {
-      setBusy(false);
-    }
+  /** Mua lại: đưa khách về trang chi tiết sản phẩm để tự chọn size/màu/số lượng, không tự thêm vào giỏ. */
+  function goToProduct(productId: number) {
+    router.push({ pathname: '/products/[id]', params: { id: String(productId) } });
   }
 
   const breadcrumb = (
@@ -145,6 +129,8 @@ export default function OrderDetailScreen() {
   }
 
   const inProgress = order.orderStatus === 'CONFIRMED' || order.orderStatus === 'SHIPPING';
+  const productIds = [...new Set(order.items.map((i) => i.productId))];
+  const singleProductId = productIds.length === 1 ? productIds[0] : null;
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       {breadcrumb}
@@ -170,6 +156,11 @@ export default function OrderDetailScreen() {
                 <Text style={styles.bold} numberOfLines={2}>{i.productName}</Text>
                 <Text style={styles.muted}>Size {i.sizeLabel} · {i.colorName} · {i.quantity} × {formatVnd(i.salePrice)}</Text>
                 {i.discountAmount > 0 && <Text style={styles.ok}>Giảm {formatVnd(i.discountAmount)}</Text>}
+                {singleProductId === null && (
+                  <Text style={styles.reviewLink} onPress={() => goToProduct(i.productId)}>
+                    Mua lại
+                  </Text>
+                )}
                 {order.orderStatus === 'DELIVERED' && (
                   <Text
                     style={styles.reviewLink}
@@ -245,7 +236,7 @@ export default function OrderDetailScreen() {
 
         {order.canCancel && <PrimaryButton title="Hủy đơn hàng" onPress={confirmCancel} loading={busy} />}
         {inProgress && <Text style={styles.muted}>Đơn đã được cửa hàng xử lý. Nếu cần hủy, vui lòng liên hệ cửa hàng.</Text>}
-        <PrimaryButton title="Mua lại" onPress={reorder} loading={busy} />
+        {singleProductId !== null && <PrimaryButton title="Mua lại" onPress={() => goToProduct(singleProductId)} />}
       </ScrollView>
     </View>
   );

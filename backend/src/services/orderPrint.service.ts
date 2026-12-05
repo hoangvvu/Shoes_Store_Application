@@ -18,7 +18,6 @@ interface PrintOrder {
   discountAmount: number;
   amountPayable: number;
   paidAmount: number;
-  refundedAmount?: number;
   paymentStatus: string;
   note: string | null;
   items: { productName: string; sku: string; sizeLabel: string; colorName: string; quantity: number; salePrice: number; discountAmount: number; lineTotal: number }[];
@@ -32,8 +31,6 @@ const PAYMENT_LABEL: Record<string, string> = {
   UNPAID: 'Chưa thanh toán',
   PARTIALLY_PAID: 'Thanh toán một phần',
   PAID: 'Đã thanh toán',
-  PARTIALLY_REFUNDED: 'Hoàn tiền một phần',
-  REFUNDED: 'Đã hoàn tiền',
 };
 
 const esc = (v: unknown) =>
@@ -83,7 +80,6 @@ export function renderOrderHtml(o: PrintOrder, type: 'invoice' | 'delivery'): st
   const receiver = o.receiverName ?? o.customerName ?? 'Khách lẻ';
   const phone = o.receiverPhone ?? o.customerPhone ?? '—';
   const due = Math.max(0, o.amountPayable - o.paidAmount);
-  const refunded = o.refundedAmount ?? 0;
 
   // Phương thức theo đúng cách khách chọn lúc đặt (giao dịch chưa thất bại)
   const methods = [...new Set((o.payments ?? []).filter((p) => p.status !== 'FAILED').map((p) => p.methodName).filter((m): m is string => !!m))].join(', ');
@@ -138,7 +134,6 @@ export function renderOrderHtml(o: PrintOrder, type: 'invoice' | 'delivery'): st
          ${o.discountAmount > 0 ? `${srow(`Giảm giá hóa đơn (${String(pct).replace('.', ',')}%)`, `-${vnd(o.discountAmount)}`)}<div class="scap">Áp dụng: ${esc(program)}</div>` : ''}
          ${srow('Phải trả', vnd(o.amountPayable), 'grand')}
          ${srow('Đã thanh toán', vnd(o.paidAmount))}
-         ${refunded > 0 ? `${srow('Đã hoàn tiền', `-${vnd(refunded)}`)}${srow('Thực thu', vnd(o.paidAmount - refunded))}` : ''}
        </div>`;
 
   const signLeft = isDelivery ? 'Người giao hàng' : 'Người lập phiếu';

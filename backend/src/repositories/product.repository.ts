@@ -59,7 +59,10 @@ export const productRepository = {
               ISNULL(v.totalStock, 0) AS totalStock,
               ISNULL(v.variantCount, 0) AS variantCount,
               ISNULL(sold.soldCount, 0) AS soldCount,
-              ISNULL(promo.discountPercent, 0) AS discountPercent,
+              ISNULL(promo.discountAmount, 0) AS discountAmount,
+              promo.discountType,
+              ISNULL(promo.rawDiscountPercent, 0) AS rawDiscountPercent,
+              promo.maxDiscountAmount,
               pr.avgRating,
               ISNULL(pr.reviewCount, 0) AS reviewCount
        FROM products p
@@ -81,14 +84,32 @@ export const productRepository = {
            AND i.order_status <> 'CANCELLED'
        ) sold
        OUTER APPLY (
-         SELECT ISNULL(MAX(pp.discount_percent), 0) AS discountPercent
+         SELECT TOP 1
+           pp.discount_type AS discountType,
+           pp.discount_percent AS rawDiscountPercent,
+           pp.max_discount_amount AS maxDiscountAmount,
+           calc.unitDiscount AS discountAmount
          FROM promotion_products pp
          JOIN promotions prm ON prm.promotion_id = pp.promotion_id
+         CROSS APPLY (
+           SELECT CASE
+             WHEN pp.discount_type = 'FIXED' THEN
+               CASE WHEN ISNULL(pp.discount_amount, 0) > p.current_price THEN p.current_price ELSE ROUND(ISNULL(pp.discount_amount, 0), 0) END
+             ELSE
+               CASE
+                 WHEN pp.max_discount_amount IS NOT NULL AND ROUND(p.current_price * pp.discount_percent / 100.0, 0) > pp.max_discount_amount
+                   THEN CASE WHEN pp.max_discount_amount > p.current_price THEN p.current_price ELSE ROUND(pp.max_discount_amount, 0) END
+                 WHEN ROUND(p.current_price * pp.discount_percent / 100.0, 0) > p.current_price
+                   THEN p.current_price
+                 ELSE ROUND(p.current_price * pp.discount_percent / 100.0, 0)
+               END
+           END AS unitDiscount
+         ) calc
          WHERE pp.product_id = p.product_id
-           AND prm.promo_type = 'PRODUCT'
            AND prm.is_active = 1
            AND prm.is_deleted = 0
            AND ${TODAY_GMT7} BETWEEN prm.start_date AND prm.end_date
+         ORDER BY calc.unitDiscount DESC
        ) promo
        OUTER APPLY (
          SELECT AVG(CAST(rating AS FLOAT)) AS avgRating, COUNT(*) AS reviewCount
@@ -122,10 +143,26 @@ export const productRepository = {
 
     return {
       rows: rowsRes.recordset.map((r) => {
-        const currentPrice = Number(r.currentPrice);
-        const discountPercent = Number(r.discountPercent ?? 0);
-        const finalPrice =
-          discountPercent > 0 ? Math.round((currentPrice * (100 - discountPercent)) / 100) : null;
+        const raw = r as ProductListItemRow & {
+          discountAmount?: number;
+          discountType?: string | null;
+          rawDiscountPercent?: number;
+          maxDiscountAmount?: number | null;
+        };
+        const currentPrice = Number(raw.currentPrice);
+        const discountAmount = Math.max(0, Math.min(currentPrice, Number(raw.discountAmount ?? 0)));
+        const finalPrice = discountAmount > 0 ? Math.max(0, currentPrice - discountAmount) : null;
+        let discountPercent = 0;
+        if (discountAmount > 0 && currentPrice > 0) {
+          if (raw.discountType === 'PERCENT') {
+            const rawPct = Number(raw.rawDiscountPercent ?? 0);
+            const uncapped = Math.round((currentPrice * rawPct) / 100);
+            discountPercent =
+              discountAmount === uncapped ? rawPct : Math.round((discountAmount * 100) / currentPrice);
+          } else {
+            discountPercent = Math.round((discountAmount * 100) / currentPrice);
+          }
+        }
         return {
           ...r,
           currentPrice,
@@ -154,7 +191,10 @@ export const productRepository = {
               ISNULL(v.totalStock, 0) AS totalStock,
               ISNULL(v.variantCount, 0) AS variantCount,
               ISNULL(sold.soldCount, 0) AS soldCount,
-              ISNULL(promo.discountPercent, 0) AS discountPercent,
+              ISNULL(promo.discountAmount, 0) AS discountAmount,
+              promo.discountType,
+              ISNULL(promo.rawDiscountPercent, 0) AS rawDiscountPercent,
+              promo.maxDiscountAmount,
               pr.avgRating,
               ISNULL(pr.reviewCount, 0) AS reviewCount
        FROM products p
@@ -176,14 +216,32 @@ export const productRepository = {
            AND i.order_status <> 'CANCELLED'
        ) sold
        OUTER APPLY (
-         SELECT ISNULL(MAX(pp.discount_percent), 0) AS discountPercent
+         SELECT TOP 1
+           pp.discount_type AS discountType,
+           pp.discount_percent AS rawDiscountPercent,
+           pp.max_discount_amount AS maxDiscountAmount,
+           calc.unitDiscount AS discountAmount
          FROM promotion_products pp
          JOIN promotions prm ON prm.promotion_id = pp.promotion_id
+         CROSS APPLY (
+           SELECT CASE
+             WHEN pp.discount_type = 'FIXED' THEN
+               CASE WHEN ISNULL(pp.discount_amount, 0) > p.current_price THEN p.current_price ELSE ROUND(ISNULL(pp.discount_amount, 0), 0) END
+             ELSE
+               CASE
+                 WHEN pp.max_discount_amount IS NOT NULL AND ROUND(p.current_price * pp.discount_percent / 100.0, 0) > pp.max_discount_amount
+                   THEN CASE WHEN pp.max_discount_amount > p.current_price THEN p.current_price ELSE ROUND(pp.max_discount_amount, 0) END
+                 WHEN ROUND(p.current_price * pp.discount_percent / 100.0, 0) > p.current_price
+                   THEN p.current_price
+                 ELSE ROUND(p.current_price * pp.discount_percent / 100.0, 0)
+               END
+           END AS unitDiscount
+         ) calc
          WHERE pp.product_id = p.product_id
-           AND prm.promo_type = 'PRODUCT'
            AND prm.is_active = 1
            AND prm.is_deleted = 0
            AND ${TODAY_GMT7} BETWEEN prm.start_date AND prm.end_date
+         ORDER BY calc.unitDiscount DESC
        ) promo
        OUTER APPLY (
          SELECT AVG(CAST(rating AS FLOAT)) AS avgRating, COUNT(*) AS reviewCount
@@ -194,12 +252,28 @@ export const productRepository = {
       { id: [sql.Int, productId] },
       exec,
     );
-    const row = r.recordset[0];
+    const row = r.recordset[0] as
+      | (ProductDetailRow & {
+          discountAmount?: number;
+          discountType?: string | null;
+          rawDiscountPercent?: number;
+          maxDiscountAmount?: number | null;
+        })
+      | undefined;
     if (!row) return null;
     const currentPrice = Number(row.currentPrice);
-    const discountPercent = Number(row.discountPercent ?? 0);
-    const finalPrice =
-      discountPercent > 0 ? Math.round((currentPrice * (100 - discountPercent)) / 100) : null;
+    const discountAmount = Math.max(0, Math.min(currentPrice, Number(row.discountAmount ?? 0)));
+    const finalPrice = discountAmount > 0 ? Math.max(0, currentPrice - discountAmount) : null;
+    let discountPercent = 0;
+    if (discountAmount > 0 && currentPrice > 0) {
+      if (row.discountType === 'PERCENT') {
+        const rawPct = Number(row.rawDiscountPercent ?? 0);
+        const uncapped = Math.round((currentPrice * rawPct) / 100);
+        discountPercent = discountAmount === uncapped ? rawPct : Math.round((discountAmount * 100) / currentPrice);
+      } else {
+        discountPercent = Math.round((discountAmount * 100) / currentPrice);
+      }
+    }
     return {
       ...row,
       currentPrice,
