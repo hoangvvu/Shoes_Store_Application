@@ -30,9 +30,9 @@ export const API_FALLBACK_URLS: string[] = Array.from(
   new Set(
     [
       API_URL,
-      NGROK_API_URL,
       lanApiUrl,
-      'http://192.168.101.39:5000/api/v1',
+      'http://10.10.30.156:5000/api/v1',
+      NGROK_API_URL,
       Platform.OS === 'android' ? 'http://10.0.2.2:5000/api/v1' : 'http://localhost:5000/api/v1',
     ].filter((u): u is string => Boolean(u)),
   ),

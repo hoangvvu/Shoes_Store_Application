@@ -1,8 +1,8 @@
 {
   "url": "http://127.0.0.1:52945/mcp",
   "port": 52945,
-  "token": "381b9f963b15a5f0cca04ab8d2b89b89f3a7e128a313920d1ae16033cceff279",
+  "token": "a4a49640ef59021d4c4588144126c2b61954e52af7d47f0eaf16a5fad917ec8f",
   "version": "0.34.80",
-  "pid": 24272,
-  "startedAt": "2026-12-04T13:27:18.940Z"
+  "pid": 20848,
+  "startedAt": "2026-12-05T05:21:24.789Z"
 }

@@ -61,16 +61,19 @@ export const reportService = {
     const { data } = await api.get<FinancialMatrixReport>('/reports/financial-matrix', { params: query });
     return data;
   },
-  async employeeMatrix(year: number): Promise<EmployeeMatrixRow[]> {
-    const { data } = await api.get<EmployeeMatrixRow[]>('/reports/employee-matrix', { params: { year } });
+  async employeeMatrix(params: number | { year?: number; from?: string; to?: string }): Promise<EmployeeMatrixRow[]> {
+    const query = typeof params === 'number' ? { year: params } : params;
+    const { data } = await api.get<EmployeeMatrixRow[]>('/reports/employee-matrix', { params: query });
     return data;
   },
-  async customerMatrix(year: number): Promise<CustomerMatrixReport> {
-    const { data } = await api.get<CustomerMatrixReport>('/reports/customer-matrix', { params: { year } });
+  async customerMatrix(params: number | { year?: number; from?: string; to?: string }): Promise<CustomerMatrixReport> {
+    const query = typeof params === 'number' ? { year: params } : params;
+    const { data } = await api.get<CustomerMatrixReport>('/reports/customer-matrix', { params: query });
     return data;
   },
-  async productMatrix(year: number): Promise<ProductMatrixRow[]> {
-    const { data } = await api.get<ProductMatrixRow[]>('/reports/product-matrix', { params: { year } });
+  async productMatrix(params: number | { year?: number; from?: string; to?: string }): Promise<ProductMatrixRow[]> {
+    const query = typeof params === 'number' ? { year: params } : params;
+    const { data } = await api.get<ProductMatrixRow[]>('/reports/product-matrix', { params: query });
     return data;
   },
   /** M15 #9 – tải Excel qua axios để kèm token (không mở URL trần vì sẽ thiếu Authorization). */

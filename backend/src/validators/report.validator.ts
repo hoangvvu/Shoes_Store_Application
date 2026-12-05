@@ -29,19 +29,21 @@ export const locationReportQuery = dateRangeQuery.extend({
   limit: z.coerce.number().int().min(1).max(100).default(50).optional(),
 });
 
-export const yearQuery = z.object({
-  year: z.coerce.number().int().min(2000).max(2100).default(new Date().getFullYear()).optional(),
-  quarter: z.coerce.number().int().min(1).max(4).optional(),
-  format: z.enum(['json', 'xlsx']).optional(),
-});
-
 const optionalDateStr = z.preprocess(
   (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
   z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'Ngày phải theo định dạng YYYY-MM-DD').optional(),
 );
 
+export const yearQuery = z.object({
+  year: z.coerce.number().int().min(2000).max(2100).default(new Date().getFullYear()).optional(),
+  quarter: z.coerce.number().int().min(1).max(4).optional(),
+  from: optionalDateStr,
+  to: optionalDateStr,
+  format: z.enum(['json', 'xlsx']).optional(),
+});
+
 export const financialMatrixQuery = z.object({
-  mode: z.enum(['year', 'quarter', 'month', 'range']).default('year').optional(),
+  mode: z.enum(['year', 'quarter', 'month', 'range', '3years']).default('year').optional(),
   year: z.coerce.number().int().min(2000).max(2100).default(new Date().getFullYear()).optional(),
   quarter: z.coerce.number().int().min(1).max(4).default(1).optional(),
   month: z.coerce.number().int().min(1).max(12).default(new Date().getMonth() + 1).optional(),

@@ -453,7 +453,51 @@ h3 { margin: 0 0 12px; font-size: 16px; }
 .banner-form-error { padding: 10px 14px; background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; color: #dc2626; font-size: 13px; font-weight: 600; }
 
 
-/* ===== Bố cục Báo cáo 2 cột: Bảng thống kê + Biểu đồ minh họa bên cạnh ===== */
+/* ===== Bố cục Báo cáo: 2 cột trên màn hình, 2 tầng (Biểu đồ -> Bảng) khi in PDF ===== */
+.report-view {
+  display: grid;
+  grid-template-columns: minmax(0, 1.42fr) minmax(330px, 0.92fr);
+  grid-template-areas: "table chart";
+  gap: 20px;
+  align-items: start;
+}
+.report-view > .report-panel--table {
+  grid-area: table;
+}
+.report-view > .report-panel--chart {
+  grid-area: chart;
+}
+@media (max-width: 1180px) {
+  .report-view {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      "table"
+      "chart";
+  }
+}
+.report-card-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.report-card-title__mark {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  background: #1d4ed8;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.report-card-title__period {
+  font-size: 12px;
+  color: #64748b;
+  margin-top: 1px;
+}
 .report-split {
   display: grid;
   grid-template-columns: minmax(0, 1.42fr) minmax(330px, 0.92fr);
@@ -688,6 +732,64 @@ h3 { margin: 0 0 12px; font-size: 16px; }
   gap: 10px;
   flex-wrap: wrap;
 }
+.report-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin-bottom: 18px;
+  padding: 10px 14px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+.report-toolbar__group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.report-toolbar__label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #475569;
+  white-space: nowrap;
+}
+.report-toolbar .select {
+  padding: 7px 10px;
+  font-size: 13.5px;
+  border-radius: 8px;
+  height: 36px;
+}
+.report-toolbar .date-filter input {
+  padding: 6px 8px;
+  font-size: 13px;
+  border-radius: 8px;
+  height: 36px;
+}
+.report-toolbar__search {
+  margin-bottom: 0 !important;
+  padding: 7px 12px !important;
+  font-size: 13.5px !important;
+  height: 36px;
+  max-width: 260px !important;
+  border-radius: 8px !important;
+  background: #fff;
+}
+.period-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
 .chart-mode-toggle {
   display: inline-flex;
   background: #e2e8f0;
@@ -820,7 +922,7 @@ h3 { margin: 0 0 12px; font-size: 16px; }
 }
 
 /* ==========================================================================
-   PRINT STYLES (In ấn báo cáo & Xuất PDF chuẩn A4 chuyên nghiệp)
+   PRINT STYLES (Định dạng PDF hiện đại: Biểu đồ cột -> KPI giữa -> Bảng sạch)
    ========================================================================== */
 .print-only {
   display: none;
@@ -832,7 +934,7 @@ h3 { margin: 0 0 12px; font-size: 16px; }
     print-color-adjust: exact !important;
   }
 
-  /* Ẩn hoàn toàn sidebar, topbar, bộ lọc, phân trang, nút thao tác */
+  /* Ẩn hoàn toàn sidebar, topbar, bộ lọc, nút thao tác */
   aside,
   .sidebar,
   .topbar,
@@ -853,14 +955,13 @@ h3 { margin: 0 0 12px; font-size: 16px; }
   body,
   #root,
   .shell {
-    background: #fff !important;
+    background: #f8fafc !important;
     color: #0f172a !important;
     height: auto !important;
     min-height: 0 !important;
-    font-size: 10pt !important;
+    font-size: 9.5pt !important;
   }
 
-  /* Xóa lề trái 260px của sidebar để trang in căn giữa trọn vẹn A4 */
   .shell__main {
     margin-left: 0 !important;
     width: 100% !important;
@@ -881,119 +982,91 @@ h3 { margin: 0 0 12px; font-size: 16px; }
     background: transparent !important;
   }
 
-  /* Header báo cáo chính thức */
-  .print-only {
-    display: block !important;
+  /* Bố cục 3 tầng giống mẫu PDF: 1. Biểu đồ cột (trên) -> 2. Thẻ KPI căn giữa -> 3. Bảng chi tiết (dưới) */
+  .report-view {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 14px !important;
   }
 
-  .print-header {
-    margin-bottom: 14px;
-    padding-bottom: 12px;
-    border-bottom: 2px solid #1e3a8a;
-  }
-  .print-header__top {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: 16px;
-    margin-bottom: 12px;
-  }
-  .print-header__logo {
-    font-size: 18pt;
-    font-weight: 800;
-    letter-spacing: 2px;
-    color: #1e3a8a;
-    line-height: 1.1;
-  }
-  .print-header__org {
-    font-size: 9pt;
-    font-weight: 700;
-    color: #334155;
-    margin-top: 2px;
-  }
-  .print-header__addr {
-    font-size: 8.5pt;
-    color: #64748b;
-    margin-top: 2px;
-  }
-  .print-header__meta {
-    text-align: right;
-    font-size: 8.5pt;
-    color: #334155;
-    line-height: 1.5;
-  }
-  .print-header__title-box {
-    text-align: center;
-    padding-top: 8px;
-    border-top: 1px solid #cbd5e1;
-  }
-  .print-header__title-box h1 {
-    margin: 0;
-    font-size: 14.5pt;
-    font-weight: 800;
-    color: #0f172a;
-    letter-spacing: 0.4px;
-  }
-  .print-header__title-box p {
-    margin: 4px 0 0;
-    font-size: 9.5pt;
-    color: #475569;
-    font-style: italic;
-  }
-
-  /* 3 thẻ KPI nằm gọn trên 1 hàng */
-  .stats-grid {
-    display: grid !important;
-    grid-template-columns: repeat(3, 1fr) !important;
-    gap: 10px !important;
-    margin-bottom: 14px !important;
-    break-inside: avoid;
-  }
-  .stat {
-    padding: 10px 12px !important;
-    border: 1px solid #cbd5e1 !important;
-    border-radius: 8px !important;
-    box-shadow: none !important;
-    break-inside: avoid;
-  }
-  .stat__icon {
-    width: 34px !important;
-    height: 34px !important;
-  }
-  .stat__label {
-    font-size: 8.5pt !important;
-  }
-  .stat__value {
-    font-size: 12pt !important;
-  }
-  .stat__hint {
-    font-size: 7.5pt !important;
-  }
-
-  /* Bố cục in: Bảng tràn 100% chiều ngang rõ nét, biểu đồ vector nằm gọn bên dưới */
-  .report-split {
-    display: block !important;
-  }
-  .report-panel {
-    border: 1px solid #cbd5e1 !important;
-    border-radius: 8px !important;
-    padding: 12px 14px !important;
-    margin-bottom: 14px !important;
-    background: #fff !important;
-  }
-  .report-panel--chart {
+  .report-view > .report-panel--chart {
+    order: 1 !important;
     position: static !important;
     top: auto !important;
+    background: #fff !important;
+    border: 1px solid #e2e8f0 !important;
+    border-radius: 10px !important;
+    padding: 14px 16px !important;
     break-inside: avoid !important;
     page-break-inside: avoid !important;
   }
-  .report-panel__title {
-    font-size: 11pt !important;
-    color: #0f172a !important;
+
+  .report-chart-box {
+    height: 245px !important;
   }
-  .report-panel__sub {
-    font-size: 8.5pt !important;
-    margin-bottom: 8px !important;
+
+  /* Tầng 2: Thẻ KPI căn giữa (Icon -> Số lớn -> Nhãn -> Kỳ) */
+  .report-view > .stats-grid {
+    order: 2 !important;
+    display: grid !important;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)) !important;
+    gap: 12px !important;
+    margin: 0 !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .report-view > .stats-grid .stat {
+    flex-direction: column !important;
+    align-items: center !important;
+    text-align: center !important;
+    gap: 8px !important;
+    padding: 16px 12px !important;
+    background: #fff !important;
+    border: 1px solid #e2e8f0 !important;
+    border-radius: 10px !important;
+    box-shadow: none !important;
+  }
+
+  .report-view > .stats-grid .stat__icon {
+    width: 34px !important;
+    height: 34px !important;
+    border-radius: 8px !important;
+  }
+
+  .report-view > .stats-grid .stat__body {
+    align-items: center !important;
+    gap: 3px !important;
+  }
+
+  /* Đảo thứ tự trong stat__body để Số lớn nằm trên, Nhãn nằm dưới giống ảnh mẫu */
+  .report-view > .stats-grid .stat__value {
+    order: 1 !important;
+    font-size: 14pt !important;
+    font-weight: 700 !important;
+    color: #0f172a !important;
+    margin: 0 !important;
+  }
+  .report-view > .stats-grid .stat__label {
+    order: 2 !important;
+    font-size: 9pt !important;
+    color: #475569 !important;
+    font-weight: 500 !important;
+  }
+  .report-view > .stats-grid .stat__hint {
+    order: 3 !important;
+    font-size: 8pt !important;
+    color: #94a3b8 !important;
+    margin: 0 !important;
+  }
+
+  /* Tầng 3: Bảng chi tiết hiện đại, chỉ dùng đường kẻ ngang mảnh */
+  .report-view > .report-panel--table {
+    order: 3 !important;
+    background: #fff !important;
+    border: 1px solid #e2e8f0 !important;
+    border-radius: 10px !important;
+    padding: 14px 16px !important;
   }
 
   .table-wrap {
@@ -1004,71 +1077,49 @@ h3 { margin: 0 0 12px; font-size: 16px; }
     border-collapse: collapse !important;
     width: 100% !important;
   }
+
   table.table thead {
     display: table-header-group;
   }
+
   table.table tr {
     break-inside: avoid;
     page-break-inside: avoid;
   }
-  table.table th,
-  table.table td {
-    border: 1px solid #cbd5e1 !important;
-    padding: 6px 8px !important;
-    font-size: 9pt !important;
-  }
+
   table.table th {
-    background-color: #eef2ff !important;
-    color: #1e293b !important;
-    font-weight: 700 !important;
-  }
-  table.table tbody tr:nth-child(even) {
+    border: 0 !important;
+    border-bottom: 1px solid #e2e8f0 !important;
     background-color: #f8fafc !important;
-  }
-  table.table tr.table-total-row {
-    background-color: #e2e8f0 !important;
-    font-weight: 800 !important;
+    color: #475569 !important;
+    font-weight: 600 !important;
+    padding: 8px 10px !important;
+    font-size: 8.5pt !important;
   }
 
-  /* Khung chữ ký cuối trang báo cáo */
-  .print-footer {
-    margin-top: 18px;
-    break-inside: avoid;
-    page-break-inside: avoid;
+  table.table td {
+    border: 0 !important;
+    border-bottom: 1px solid #f1f5f9 !important;
+    padding: 8px 10px !important;
+    font-size: 8.5pt !important;
+    color: #1e293b !important;
   }
-  .print-footer__date {
-    text-align: right;
-    font-style: italic;
-    font-size: 9.5pt;
-    color: #334155;
-    margin-bottom: 10px;
+
+  table.table tr.table-total-row td {
+    border-top: 1px solid #cbd5e1 !important;
+    border-bottom: 0 !important;
+    background-color: #f8fafc !important;
+    font-weight: 700 !important;
   }
-  .print-footer__signs {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 20px;
-    text-align: center;
-  }
-  .print-footer__col {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 2px;
-    font-size: 9.5pt;
-  }
-  .print-footer__col span {
-    font-size: 8.5pt;
-    font-style: italic;
-    color: #64748b;
-  }
-  .print-footer__signer {
-    margin-top: 46px;
-    font-weight: 700;
-    color: #0f172a;
+
+  .badge {
+    border: 0 !important;
+    padding: 2px 7px !important;
+    font-size: 8pt !important;
   }
 
   @page {
-    size: A4 landscape;
-    margin: 12mm 14mm;
+    size: A4 portrait;
+    margin: 12mm;
   }
 }

@@ -94,22 +94,28 @@ export const reportController = {
 
   async employeeMatrix(req: Request, res: Response) {
     const year = Number(req.query.year) || new Date().getFullYear();
+    const from = req.query.from as string | undefined;
+    const to = req.query.to as string | undefined;
     await sendExcelOrJson(req, res, 'employee-matrix', () =>
-      reportService.getEmployeeSalesMatrix(year),
+      reportService.getEmployeeSalesMatrix(year, from, to),
     );
   },
 
   async customerMatrix(req: Request, res: Response) {
     const year = Number(req.query.year) || new Date().getFullYear();
+    const from = req.query.from as string | undefined;
+    const to = req.query.to as string | undefined;
     await sendExcelOrJson(req, res, 'customer-matrix', () =>
-      reportService.getCustomerSalesMatrix(year),
+      reportService.getCustomerSalesMatrix(year, from, to),
     );
   },
 
   async productMatrix(req: Request, res: Response) {
     const year = Number(req.query.year) || new Date().getFullYear();
+    const from = req.query.from as string | undefined;
+    const to = req.query.to as string | undefined;
     await sendExcelOrJson(req, res, 'product-matrix', () =>
-      reportService.getProductSalesMatrix(year),
+      reportService.getProductSalesMatrix(year, from, to),
     );
   },
 

@@ -63,16 +63,16 @@ export const reportService = {
     return reportRepository.getFinancialMatrix(q);
   },
 
-  async getEmployeeSalesMatrix(year: number) {
-    return reportRepository.getEmployeeSalesMatrix(year);
+  async getEmployeeSalesMatrix(year: number, from?: string, to?: string) {
+    return reportRepository.getEmployeeSalesMatrix(year, from, to);
   },
 
-  async getCustomerSalesMatrix(year: number) {
-    return reportRepository.getCustomerSalesMatrix(year);
+  async getCustomerSalesMatrix(year: number, from?: string, to?: string) {
+    return reportRepository.getCustomerSalesMatrix(year, from, to);
   },
 
-  async getProductSalesMatrix(year: number) {
-    return reportRepository.getProductSalesMatrix(year);
+  async getProductSalesMatrix(year: number, from?: string, to?: string) {
+    return reportRepository.getProductSalesMatrix(year, from, to);
   },
 
   async exportExcel(key: string, queryParams: Record<string, unknown>): Promise<Buffer> {
@@ -257,7 +257,7 @@ export const reportService = {
       }
 
       case 'employee-matrix': {
-        const data = await this.getEmployeeSalesMatrix(year);
+        const data = await this.getEmployeeSalesMatrix(year, from || undefined, to || undefined);
         const sheet = workbook.addWorksheet(`Nhân viên ${year}`);
         sheet.columns = [
           { header: 'Mã NV', key: 'employeeId', width: 10 },
@@ -273,7 +273,7 @@ export const reportService = {
       }
 
       case 'customer-matrix': {
-        const data = await this.getCustomerSalesMatrix(year);
+        const data = await this.getCustomerSalesMatrix(year, from || undefined, to || undefined);
         const sheet = workbook.addWorksheet(`Khách hàng ${year}`);
         const [y1, y2, y3] = data.years;
         sheet.columns = [
@@ -300,7 +300,7 @@ export const reportService = {
       }
 
       case 'product-matrix': {
-        const data = await this.getProductSalesMatrix(year);
+        const data = await this.getProductSalesMatrix(year, from || undefined, to || undefined);
         const sheet = workbook.addWorksheet(`Sản phẩm ${year}`);
         sheet.columns = [
           { header: 'Mã SP', key: 'productId', width: 10 },
