@@ -30,19 +30,23 @@ export function CustomerFormModal({ customer, onClose, onSaved }: Props) {
     if (!firstName.trim()) return setError('Vui lòng nhập tên');
     if (firstName.trim().length > 50) return setError('Tên tối đa 50 ký tự');
     if (!/^(0|\+84)\d{9}$/.test(phone.trim())) return setError('Số điện thoại không hợp lệ');
+    // Bắt buộc nhập đầy đủ để tránh thiếu thông tin khách hàng
+    if (!gender) return setError('Vui lòng chọn giới tính');
+    if (!dob) return setError('Vui lòng nhập ngày sinh');
+    if (!email.trim()) return setError('Vui lòng nhập email');
     const msg = validateCustomerBirthDate(dob) || validateEmail(email);
     if (msg) return setError(msg);
 
     setSaving(true);
     try {
-      // Thông tin cá nhân không bắt buộc: để trống = xóa giá trị (null) khi sửa, bỏ qua khi thêm mới
+      // Tất cả thông tin đều bắt buộc (đã kiểm tra ở trên)
       const values = {
         lastName: lastName.trim(),
         firstName: firstName.trim(),
         phone: phone.trim(),
-        gender: (gender || null) as Gender | null,
-        dateOfBirth: dob || null,
-        email: email.trim() || null,
+        gender: gender as Gender,
+        dateOfBirth: dob,
+        email: email.trim(),
       };
       if (customer) await customerService.update(customer.customerId, values);
       else await customerService.create(values);
@@ -73,21 +77,22 @@ export function CustomerFormModal({ customer, onClose, onSaved }: Props) {
         </label>
         <div className="form__row">
           <label className="field">
-            <span>Giới tính</span>
+            <span>Giới tính *</span>
             <select className="select" value={gender} onChange={(e) => setGender(e.target.value as '' | Gender)}>
-              {GENDER_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              <option value="">-- Chọn giới tính --</option>
+              {GENDER_OPTIONS.filter((o) => o.value !== '').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
           </label>
           <label className="field">
-            <span>Ngày sinh</span>
+            <span>Ngày sinh *</span>
             <input type="date" value={dob} max={todayYmd()} min="1900-01-01" onChange={(e) => setDob(e.target.value)} />
           </label>
         </div>
         <label className="field">
-          <span>Email</span>
+          <span>Email *</span>
           <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="ten@example.com" maxLength={100} />
         </label>
-        <p className="muted">Giới tính, ngày sinh và email không bắt buộc; có thể để trống.{!customer && ' Khách mua trực tiếp không cần tài khoản đăng nhập.'}</p>
+        <p className="muted">Vui lòng nhập đầy đủ tất cả thông tin (*).{!customer && ' Khách mua trực tiếp không cần tài khoản đăng nhập.'}</p>
         {error && <p className="form-error" role="alert">{error}</p>}
         <div className="form__actions">
           <button type="button" className="btn btn--ghost" onClick={onClose}>Hủy</button>

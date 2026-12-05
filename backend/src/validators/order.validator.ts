@@ -64,7 +64,11 @@ export const posOrderSchema = z.object({
   transactionCode: z.string().trim().min(1).max(100).optional(),
 });
 
-export const posPreviewSchema = z.object({ items, voucherCode: voucher.optional() });
+export const posPreviewSchema = z.object({
+  items,
+  voucherCode: voucher.optional(),
+  customerId: id('Mã khách hàng').optional(),
+});
 
 export const posProductQuery = paginationQuery.extend({
   size: z.coerce.number().int().min(1).max(50).default(12),

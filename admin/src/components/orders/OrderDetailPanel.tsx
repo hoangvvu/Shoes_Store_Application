@@ -4,11 +4,8 @@ import { paymentService } from '../../services/payment.service';
 import type { OrderDetail, OrderStatus } from '../../types/order';
 import { getErrorMessage } from '../../utils/error';
 import { ORDER_STATUS_LABEL, formatDateTime, formatVnd } from '../../utils/format';
-import { PAYMENT_STATUS_LABEL, PAYMENT_TX_LABEL } from '../../utils/order';
-import { InfoGrid, InfoItem } from '../common/InfoGrid';
 import { OrderActionModal } from './OrderActionModal';
 import { OrderStatusBadge } from './OrderStatusBadge';
-import { RecipientCard } from './RecipientCard';
 
 type Action = 'cancel' | null;
 
@@ -17,17 +14,26 @@ const HISTORY_STATUSES: OrderStatus[] = ['PENDING', 'CONFIRMED', 'DELIVERED', 'C
 
 interface Props {
   orderId: number;
-  onClose: () => void;
+
   /** Gọi sau khi đơn thay đổi để danh sách bên trái tải lại. */
   onChanged?: () => void;
 }
 
-/** Chi tiết đơn hàng hiển thị ở ô bên cạnh danh sách với header được bọc trong ô card trắng bo góc. */
-export function OrderDetailPanel({ orderId, onClose, onChanged }: Props) {
+function KeyRow({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, padding: '8px 0', borderTop: '1px solid #e2e8f0', fontSize: '0.9em' }}>
+      <span className="muted" style={{ flexShrink: 0 }}>{label}</span>
+      <span style={{ fontWeight: 600, textAlign: 'right', wordBreak: 'break-word', minWidth: 0 }}>{children}</span>
+    </div>
+  );
+}
+
+/** Chi tiết đơn hàng ở ô bên cạnh danh sách: thao tác → sản phẩm → tổng bill & thông tin → lịch sử. */
+export function OrderDetailPanel({ orderId, onChanged }: Props) {
   const [order, setOrder] = useState<OrderDetail | null>(null);
   const [error, setError] = useState('');
   const [action, setAction] = useState<Action>(null);
-  const [activeTab, setActiveTab] = useState<'info' | 'payment' | 'history'>('info');
+  const [activeTab, setActiveTab] = useState<'info' | 'history'>('info');
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
 
@@ -44,6 +50,7 @@ export function OrderDetailPanel({ orderId, onClose, onChanged }: Props) {
     setOrder(null);
     setAction(null);
     setActionError('');
+    setActiveTab('info');
     void load(false);
   }, [load]);
 
@@ -95,58 +102,39 @@ export function OrderDetailPanel({ orderId, onClose, onChanged }: Props) {
   const handleConfirm = () => runAction(() => orderService.confirm(orderId));
   const handleDeliver = () => runAction(() => orderService.deliver(orderId));
 
-  if (error) return (
-    <div style={{ minWidth: 0 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#f8fafc', padding: '10px 14px', borderRadius: 8, border: '1px solid #e2e8f0' }}>
-        <h3 style={{ margin: 0 }}>Đơn hàng</h3>
-        <button className="btn btn--ghost btn--small" onClick={onClose} aria-label="Đóng">✕</button>
-      </div>
-      <p className="form-error" style={{ marginTop: 12 }}>{error}</p>
-    </div>
-  );
-
-  if (!order) return (
-    <div style={{ minWidth: 0 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#f8fafc', padding: '10px 14px', borderRadius: 8, border: '1px solid #e2e8f0' }}>
-        <h3 style={{ margin: 0 }}>Đơn hàng #{orderId}</h3>
-        <button className="btn btn--ghost btn--small" onClick={onClose} aria-label="Đóng">✕</button>
-      </div>
-      <p className="muted" style={{ marginTop: 12 }}>Đang tải…</p>
-    </div>
-  );
+  if (error) return <p className="form-error">{error}</p>;
+  if (!order) return <p className="muted">Đang tải…</p>;
 
   const s = order.orderStatus;
-
-  // Giao dịch hiển thị theo đúng phương thức khách chọn lúc đặt hàng (methodName do backend trả về)
   const payments = order.payments ?? [];
   const methods = [...new Set(payments.filter((p) => p.status !== 'FAILED').map((p) => p.methodName))].join(', ');
-  const PAYMENT_BADGE: Record<string, string> = { SUCCESS: 'delivered', PENDING: 'pending', FAILED: 'cancelled' };
-
-  // Lịch sử: chỉ các mốc Chờ xác nhận → Đã xác nhận → Đã giao (kèm thời gian), xếp từ cũ đến mới
   const history = order.history.filter((h) => HISTORY_STATUSES.includes(h.newStatus));
-
   const confirmedBy = order.history?.find((h) => h.newStatus === 'CONFIRMED')?.changedByName;
   const deliveredBy = order.history?.find((h) => h.newStatus === 'DELIVERED')?.changedByName;
+  const canAct = s === 'PENDING' || s === 'CONFIRMED' || s === 'SHIPPING' || order.canCancel;
+  const isOnline = order.channel === 'ONLINE';
+  const address = isOnline ? order.shippingAddress : order.customerAddress;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0 }}>
-      {/* Top Header Card bo góc đồng bộ hoàn toàn với màn Chi tiết hóa đơn (ảnh 1) */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#f8fafc', padding: '10px 14px', borderRadius: 8, border: '1px solid #e2e8f0' }}>
-        <div>
-          <span style={{ fontWeight: 600, fontSize: '0.95em' }}>Đơn hàng #{order.invoiceId}</span>
-          <div className="muted" style={{ fontSize: '0.8em', marginTop: 1 }}>
-            {order.channel === 'POS' ? 'Bán tại quầy' : 'Đặt online'} · {formatDateTime(order.invoiceDate)}
-          </div>
-        </div>
-        <button className="btn btn--ghost btn--small" onClick={onClose} aria-label="Đóng">✕</button>
-      </div>
-
+      {/* Nút thao tác luôn nằm trên cùng */}
+      {canAct && (
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        {s === 'PENDING' && <button className="btn btn--primary btn--small" onClick={handleConfirm} disabled={busy}>Xác nhận đơn</button>}
-        {(s === 'CONFIRMED' || s === 'SHIPPING') && <button className="btn btn--primary btn--small" onClick={handleDeliver} disabled={busy}>{busy ? 'Đang xử lý…' : 'Giao hàng thành công'}</button>}
-        {order.canCancel && <button className="btn btn--danger btn--small" onClick={() => setAction('cancel')} disabled={busy}>Hủy đơn</button>}
+          {s === 'PENDING' && <button className="btn btn--primary btn--small" onClick={handleConfirm} disabled={busy}>Xác nhận đơn</button>}
+          {(s === 'CONFIRMED' || s === 'SHIPPING') && <button className="btn btn--primary btn--small" onClick={handleDeliver} disabled={busy}>{busy ? 'Đang xử lý…' : 'Giao hàng thành công'}</button>}
+          {order.canCancel && <button className="btn btn--danger btn--small" onClick={() => setAction('cancel')} disabled={busy}>Hủy đơn</button>}
       </div>
+      )}
       {actionError && <p className="form-error" role="alert" style={{ margin: 0 }}>{actionError}</p>}
+
+      {order.refundRequired && (
+        <div className="notice" style={{ margin: 0 }}>
+          <p style={{ margin: 0 }}>Đơn đã thu {formatVnd(order.paidAmount)} trước khi hủy. Cần tạo yêu cầu hoàn tiền.</p>
+          <button className="btn btn--danger btn--small" style={{ marginTop: 8 }} onClick={handleCreateRefund}>
+            Tạo yêu cầu hoàn tiền ({formatVnd(order.paidAmount - order.refundedAmount)})
+          </button>
+        </div>
+      )}
 
       {/* Tab Navigation */}
       <div style={{ display: 'flex', borderBottom: '1px solid #e5e7eb', gap: 16 }}>
@@ -154,13 +142,7 @@ export function OrderDetailPanel({ orderId, onClose, onChanged }: Props) {
           onClick={() => setActiveTab('info')}
           style={{ padding: '8px 4px', background: 'none', border: 'none', borderBottom: activeTab === 'info' ? '2px solid #2563eb' : '2px solid transparent', fontWeight: activeTab === 'info' ? 600 : 400, color: activeTab === 'info' ? '#2563eb' : '#4b5563', cursor: 'pointer' }}
         >
-          Thông tin & Sản phẩm
-        </button>
-        <button
-          onClick={() => setActiveTab('payment')}
-          style={{ padding: '8px 4px', background: 'none', border: 'none', borderBottom: activeTab === 'payment' ? '2px solid #2563eb' : '2px solid transparent', fontWeight: activeTab === 'payment' ? 600 : 400, color: activeTab === 'payment' ? '#2563eb' : '#4b5563', cursor: 'pointer' }}
-        >
-          Thanh toán ({payments.length})
+          Thông tin đơn
         </button>
         <button
           onClick={() => setActiveTab('history')}
@@ -170,104 +152,58 @@ export function OrderDetailPanel({ orderId, onClose, onChanged }: Props) {
         </button>
       </div>
 
-      {order.refundRequired && (
-        <p className="notice" style={{ margin: 0 }}>Đơn đã thu {formatVnd(order.paidAmount)} trước khi hủy. Cần tạo yêu cầu hoàn tiền ở module Thanh toán.</p>
-      )}
-
-      {/* Tab 1: Thông tin & Sản phẩm */}
       {activeTab === 'info' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0 }}>
           <section className="card" style={{ marginBottom: 0, minWidth: 0 }}>
-            <h3 style={{ marginBottom: 12 }}>Thông tin đơn</h3>
-            <InfoGrid>
-              <InfoItem label="Trạng thái"><OrderStatusBadge status={s} /></InfoItem>
-              <InfoItem label="Thanh toán">{PAYMENT_STATUS_LABEL[order.paymentStatus] ?? order.paymentStatus}</InfoItem>
-              <InfoItem label="Phương thức">{methods || '—'}</InfoItem>
-              <InfoItem label="Khách hàng">{order.customerName ?? 'Khách lẻ'}</InfoItem>
-              <InfoItem label={order.channel === 'POS' ? 'Thu ngân' : 'Người tạo đơn'}>{order.employeeName ?? (order.channel === 'POS' ? '—' : 'Khách tự đặt')}</InfoItem>
-              {confirmedBy && <InfoItem label="Nhân viên xác nhận">{confirmedBy}</InfoItem>}
-              {deliveredBy && <InfoItem label="Nhân viên giao hàng">{deliveredBy}</InfoItem>}
-              <InfoItem label="Kênh bán">{order.channel === 'POS' ? 'Tại quầy (POS)' : 'Online'}</InfoItem>
-              {order.voucherCode && <InfoItem label="Voucher">{order.voucherCode}</InfoItem>}
-              {order.promotionName && <InfoItem label="Khuyến mãi" wide>{order.promotionName}</InfoItem>}
-              {order.note && <InfoItem label="Ghi chú" wide>{order.note}</InfoItem>}
-            </InfoGrid>
-          </section>
-
-          <section className="card" style={{ marginBottom: 0, minWidth: 0 }}>
-            <h3 style={{ marginBottom: 16 }}>Sản phẩm</h3>
-            <div className="table-wrap" style={{ overflowX: 'auto', minWidth: 0 }}>
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Sản phẩm</th>
-                    <th className="num">SL</th>
-                    <th className="num">Đơn giá</th>
-                    <th className="num">Thành tiền</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {order.items.map((i) => (
-                    <tr key={i.variantId}>
-                      <td>{i.productName}<br /><span className="muted">{i.sku} · Size {i.sizeLabel} · {i.colorName}</span></td>
-                      <td className="num">{i.quantity}</td>
-                      <td className="num">{formatVnd(i.salePrice)}</td>
-                      <td className="num">{formatVnd(i.lineTotal)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <h3 style={{ marginBottom: 12 }}>Sản phẩm</h3>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {order.items.map((i) => (
+          <div key={i.variantId} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, padding: '10px 14px' }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontWeight: 600 }}>{i.productName}</div>
+              <div className="muted" style={{ fontSize: '0.8em', marginTop: 2 }}>
+                {i.sku} · Size {i.sizeLabel} · {i.colorName} · SL {i.quantity} × {formatVnd(i.salePrice)}
+              </div>
             </div>
+            <div style={{ fontWeight: 700, color: '#2563eb', whiteSpace: 'nowrap' }}>{formatVnd(i.lineTotal)}</div>
+          </div>
+        ))}
+      </div>
+
           </section>
 
-          <RecipientCard order={order} />
+      {/* Tổng bill + thông tin quan trọng */}
+      <div style={{ background: '#f8fafc', padding: '12px 14px', borderRadius: 8, border: '1px solid #e2e8f0' }}>
+        <div className="muted" style={{ fontSize: '0.8em', fontWeight: 600 }}>Tổng bill</div>
+        <div style={{ fontSize: '1.7em', fontWeight: 700, color: '#2563eb', lineHeight: 1.2, marginBottom: 10 }}>{formatVnd(order.amountPayable)}</div>
+        <KeyRow label="Mã đơn">#{order.invoiceId}</KeyRow>
+        <KeyRow label="Thời gian">{formatDateTime(order.invoiceDate)} · {isOnline ? 'Đặt online' : 'Bán tại quầy'}</KeyRow>
+        <KeyRow label="Khách hàng">{order.customerName ?? 'Khách lẻ'}</KeyRow>
+        <KeyRow label="Số điện thoại">{order.customerPhone ?? '—'}</KeyRow>
+        <KeyRow label="Hình thức thanh toán">{methods || '—'}</KeyRow>
+        <KeyRow label="Địa chỉ">{address || '—'}</KeyRow>
+        {confirmedBy && <KeyRow label="NV xác nhận">{confirmedBy}</KeyRow>}
+        {deliveredBy && <KeyRow label="NV giao hàng">{deliveredBy}</KeyRow>}
+        {order.note && <KeyRow label="Ghi chú">{order.note}</KeyRow>}
+        <KeyRow label="Trạng thái"><OrderStatusBadge status={s} /></KeyRow>
+      </div>
+
         </div>
       )}
 
-      {/* Tab 2: Thanh toán */}
-      {activeTab === 'payment' && (
-        <section className="card" style={{ marginBottom: 0, minWidth: 0 }}>
-          <h3 style={{ marginBottom: 12 }}>Giao dịch thanh toán</h3>
-          {payments.length === 0 ? (
-            <p className="muted">Chưa phát sinh giao dịch thanh toán.</p>
-          ) : (
-            <ul className="plain-list">
-              {payments.map((p) => (
-                <li key={p.paymentId} style={{ marginBottom: 12, paddingBottom: 8, borderBottom: '1px dashed #e5e7eb', wordBreak: 'break-word' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                    <span><strong>{p.methodName}</strong> · {formatVnd(p.amount)}</span>
-                    <span className={`badge status status--${PAYMENT_BADGE[p.status] ?? 'pending'}`}>{PAYMENT_TX_LABEL[p.status] ?? p.status}</span>
-                  </div>
-                  <div className="muted" style={{ fontSize: '0.85em', marginTop: 2 }}>
-                    {p.status === 'SUCCESS' && p.paidAt ? `Đã thu: ${formatDateTime(p.paidAt)}` : p.status === 'PENDING' ? 'Chưa thu tiền' : 'Giao dịch không thành công'}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-          {order.refundRequired && (
-            <div style={{ marginTop: 12, paddingTop: 8, borderTop: '1px solid #e5e7eb' }}>
-              <button className="btn btn--danger btn--small" onClick={handleCreateRefund}>
-                💸 Tạo yêu cầu hoàn tiền ({formatVnd(order.paidAmount - order.refundedAmount)})
-              </button>
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* Tab 3: Lịch sử */}
       {activeTab === 'history' && (
-        <section className="card" style={{ marginBottom: 0, minWidth: 0 }}>
-          <h3 style={{ marginBottom: 12 }}>Lịch sử trạng thái</h3>
-          <ol className="timeline" style={{ margin: 0, paddingLeft: 12 }}>
-            {history.map((h) => (
-              <li key={h.historyId} style={{ paddingLeft: 16, marginBottom: 14, position: 'relative' }}>
-                <div><strong>{ORDER_STATUS_LABEL[h.newStatus]}</strong></div>
-                <div className="muted" style={{ fontSize: '0.82em', marginTop: 2 }}>{formatDateTime(h.changedAt)}</div>
-              </li>
-            ))}
-          </ol>
-        </section>
+      <section className="card" style={{ marginBottom: 0, minWidth: 0 }}>
+        <h3 style={{ marginBottom: 12 }}>Lịch sử trạng thái</h3>
+        <ol className="timeline" style={{ margin: 0, paddingLeft: 12 }}>
+          {history.map((h) => (
+            <li key={h.historyId} style={{ paddingLeft: 16, marginBottom: 14, position: 'relative' }}>
+              <div><strong>{ORDER_STATUS_LABEL[h.newStatus]}</strong></div>
+              <div className="muted" style={{ fontSize: '0.82em', marginTop: 2 }}>{formatDateTime(h.changedAt)}</div>
+            </li>
+          ))}
+        </ol>
+      </section>
+
       )}
 
       {action === 'cancel' && (

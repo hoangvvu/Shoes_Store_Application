@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useState } from 'react';
 import { EMPLOYEE_ROLES, ROLE_LABEL } from '../../config/roles';
 import { employeeService } from '../../services/employee.service';
 import type { EmployeeRole } from '../../types/auth';
@@ -7,24 +6,31 @@ import type { EmployeeDetail } from '../../types/employee';
 import { useSearchFilters } from '../../hooks/useSearchFilters';
 import { getErrorMessage } from '../../utils/error';
 import { useAsync } from '../../utils/useAsync';
-import { PageHeader } from '../common/PageHeader';
-import { SearchBar } from '../common/SearchBar';
-import { Pagination } from '../tables/Pagination';
+import { FilterPanel } from '../common/FilterPanel';
+import { DetailColumn, PagerNumbers } from '../common/MasterDetail';
+import { EmployeeDetailPanel } from './EmployeeDetailPanel';
 import { EmployeeFormModal } from './EmployeeFormModal';
 import { ResetPasswordModal } from './ResetPasswordModal';
 import { RoleBadge } from './RoleBadge';
 
-const SIZE = 10;
+/** Số dòng mỗi trang (đủ lấp đầy bảng). */
+const SIZE = 15;
 
 interface EmployeeFilters {
   q: string;
   role: EmployeeRole | '';
+  status: '' | 'ACTIVE' | 'LOCKED';
 }
-const EMPTY_FILTERS: EmployeeFilters = { q: '', role: '' };
+const EMPTY_FILTERS: EmployeeFilters = { q: '', role: '', status: '' };
+type SetFn = (k: keyof EmployeeFilters) => (e: { target: { value: string } }) => void;
 
-/** M3 #1 – Danh sách và tìm nhân viên (chỉ ADMIN). */
-export function EmployeeManager({ basePath }: { basePath: string }) {
+/** M3 #1 – Danh sách nhân viên (chỉ ADMIN): danh sách bên trái, cột "Chi tiết" bên phải. */
+export function EmployeeManager(_props: { basePath?: string }) {
   const { draft, applied, page, setPage, set, apply } = useSearchFilters<EmployeeFilters>(EMPTY_FILTERS);
+  const setField = set as unknown as SetFn;
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [rev, setRev] = useState(0);
+  const [clearing, setClearing] = useState(false);
   const [modal, setModal] = useState<{ employee?: EmployeeDetail } | null>(null);
   const [resetTarget, setResetTarget] = useState<{
     employeeId: number;
@@ -34,19 +40,42 @@ export function EmployeeManager({ basePath }: { basePath: string }) {
   } | null>(null);
 
   const { data, loading, error, reload } = useAsync(
-    () => employeeService.list({
-      q: applied.q.trim() || undefined,
-      role: applied.role || undefined,
-      page,
-      size: SIZE,
-    }),
+    () => {
+      const params = {
+        q: applied.q.trim() || undefined,
+        role: applied.role || undefined,
+        status: applied.status || undefined,
+        page,
+        size: SIZE,
+      };
+      return employeeService.list(params);
+    },
     [applied, page],
   );
+
+  useEffect(() => {
+    if (!clearing) return;
+    apply();
+    setClearing(false);
+  }, [clearing, apply]);
+
+  function clearFilters() {
+    setField('q')({ target: { value: '' } });
+    setField('role')({ target: { value: '' } });
+    setField('status')({ target: { value: '' } });
+    setClearing(true);
+  }
+
+  async function refresh() {
+    setRev((r) => r + 1);
+    await reload();
+  }
 
   async function remove(id: number, name: string) {
     if (!window.confirm(`Xóa mềm nhân viên "${name}"? Tài khoản đăng nhập cũng bị xóa mềm; lịch sử đơn, phiếu nhập vẫn được giữ.`)) return;
     try {
       await employeeService.remove(id);
+      setSelectedId(null);
       await reload();
     } catch (err) {
       window.alert(getErrorMessage(err));
@@ -56,15 +85,7 @@ export function EmployeeManager({ basePath }: { basePath: string }) {
   async function toggleLock(userId: number, locked: boolean) {
     try {
       await employeeService.setLocked(userId, !locked);
-      await reload();
-    } catch (err) {
-      window.alert(getErrorMessage(err));
-    }
-  }
-
-  async function openEdit(id: number) {
-    try {
-      setModal({ employee: await employeeService.get(id) });
+      await refresh();
     } catch (err) {
       window.alert(getErrorMessage(err));
     }
@@ -72,97 +93,77 @@ export function EmployeeManager({ basePath }: { basePath: string }) {
 
   return (
     <>
-      <PageHeader
-        title="Tài khoản nhân viên"
-        actions={
-          <div style={{ display: 'flex', gap: 10 }}>
-            <button className="btn btn--primary" onClick={() => setModal({})}>+ Thêm nhân viên</button>
-          </div>
+      <div className="list-actions"><button className="btn btn--primary" onClick={() => setModal({})}>+ Thêm nhân viên</button></div>
+
+      <FilterPanel
+        placeholder="Tìm theo tên hoặc số điện thoại…"
+        value={draft.q}
+        onChange={(v) => setField('q')({ target: { value: v } })}
+        onSearch={() => { setSelectedId(null); apply(); }}
+        onClear={clearFilters}
+        summary={<>Tổng của bộ lọc: <strong>{data ? data.total : '…'}</strong> nhân viên</>}
+        advanced={
+          <>
+            <select className="select" value={draft.role} onChange={set('role')} aria-label="Lọc vai trò">
+              <option value="">Tất cả vai trò</option>
+              {EMPLOYEE_ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
+            </select>
+            <select className="select" value={draft.status} onChange={set('status')} aria-label="Lọc trạng thái">
+              <option value="">Tất cả trạng thái</option>
+              <option value="ACTIVE">Hoạt động</option>
+              <option value="LOCKED">Đã khóa</option>
+            </select>
+          </>
         }
       />
 
-      <div className="card">
-        <SearchBar onSearch={apply}>
-          <input
-            className="search"
-            placeholder="Tìm theo tên hoặc số điện thoại…"
-            value={draft.q}
-            onChange={set('q')}
-          />
-          <select
-            className="select"
-            value={draft.role}
-            onChange={set('role')}
-            aria-label="Lọc vai trò"
-          >
-            <option value="">Tất cả vai trò</option>
-            {EMPLOYEE_ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
-          </select>
-        </SearchBar>
+      <div className={`md-layout${selectedId === null ? ' md-layout--solo' : ''}`}>
+        <section className="card md-col">
+          {error && <p className="form-error" style={{ margin: 12 }}>{error}</p>}
+          <div className="md-scroll">
+            <table className="table md-table md-table--fixed">
+              <colgroup>
+                <col style={{ width: '5%' }} /><col style={{ width: '20%' }} /><col style={{ width: '20%' }} />
+                <col style={{ width: '20%' }} /><col style={{ width: '20%' }} /><col style={{ width: '15%' }} />
+              </colgroup>
+              <thead>
+                <tr><th>STT</th><th>Họ tên</th><th>Số điện thoại</th><th>Vai trò</th><th>Tài khoản</th><th>Trạng thái</th></tr>
+              </thead>
+              <tbody>
+                {loading && <tr><td colSpan={6} className="muted center">Đang tải…</td></tr>}
+                {!loading && data?.items.length === 0 && <tr><td colSpan={6} className="muted center">Không có nhân viên nào</td></tr>}
+                {!loading &&
+                  data?.items.map((e, i) => (
+                    <tr key={e.employeeId} className={e.employeeId === selectedId ? 'is-selected' : ''} onClick={() => setSelectedId(e.employeeId)}>
+                      <td>{(data.page - 1) * SIZE + i + 1}</td>
+                      <td><strong>{e.fullName}</strong></td>
+                      <td>{e.phone ?? <span className="muted">Chưa có</span>}</td>
+                      <td>{e.role ? <RoleBadge role={e.role} /> : '—'}</td>
+                      <td>{e.username ?? <span className="muted">Chưa có</span>}</td>
+                      <td><span className={`badge ${e.isLocked ? 'badge--danger' : 'badge--ok'}`}>{e.isLocked ? 'Đã khóa' : 'Hoạt động'}</span></td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+          <PagerNumbers page={data?.page ?? page} totalPages={data?.totalPages ?? 1} onChange={setPage} />
+        </section>
 
-        {error && <p className="form-error">{error}</p>}
-        <div className="table-wrap">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Họ tên</th>
-                <th>Vai trò</th>
-                <th>Tài khoản</th>
-                <th>Trạng thái</th>
-                <th className="actions-col" />
-              </tr>
-            </thead>
-            <tbody>
-              {loading && <tr><td colSpan={5} className="muted center">Đang tải…</td></tr>}
-              {!loading && data?.items.length === 0 && <tr><td colSpan={5} className="muted center">Không có nhân viên nào</td></tr>}
-              {!loading &&
-                data?.items.map((e) => (
-                  <tr key={e.employeeId}>
-                    <td>
-                      <div>
-                        <Link to={`${basePath}/${e.employeeId}`} className="link" style={{ fontWeight: 600 }}>{e.fullName}</Link>
-                        <div className="muted small">{e.phone ?? 'Chưa có SĐT'}</div>
-                      </div>
-                    </td>
-                    <td>{e.role ? <RoleBadge role={e.role} /> : '—'}</td>
-                    <td>{e.username ?? <span className="muted">Chưa có</span>}</td>
-                    <td>
-                      <span className={`badge ${e.isLocked ? 'badge--danger' : 'badge--ok'}`}>{e.isLocked ? 'Đã khóa' : 'Hoạt động'}</span>
-                    </td>
-                    <td className="actions">
-                      <div className="actions-group">
-                        <Link to={`${basePath}/${e.employeeId}`} className="btn btn--ghost">Chi tiết</Link>
-                        <button className="btn btn--ghost" onClick={() => openEdit(e.employeeId)}>Sửa</button>
-                        {e.userId && (
-                          <>
-                            <button
-                              type="button"
-                              className="btn btn--ghost"
-                              onClick={() =>
-                                setResetTarget({
-                                  employeeId: e.employeeId,
-                                  fullName: e.fullName,
-                                  username: e.username,
-                                  userId: e.userId,
-                                })
-                              }
-                            >
-                              Cấp lại MK
-                            </button>
-                            <button className="btn btn--ghost" onClick={() => toggleLock(e.userId!, e.isLocked)}>
-                              {e.isLocked ? 'Mở khóa' : 'Khóa'}
-                            </button>
-                          </>
-                        )}
-                        <button className="btn btn--danger" onClick={() => remove(e.employeeId, e.fullName)}>Xóa</button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-            </tbody>
-          </table>
-        </div>
-        {data && <Pagination page={data.page} totalPages={data.totalPages} total={data.total} onChange={setPage} />}
+        {selectedId !== null && (
+        <DetailColumn onClose={() => setSelectedId(null)}>
+          {(
+            <EmployeeDetailPanel
+              employeeId={selectedId}
+              rev={rev}
+              onEdit={(emp) => setModal({ employee: emp })}
+              onResetPassword={(emp) =>
+                setResetTarget({ employeeId: emp.employeeId, fullName: emp.fullName, username: emp.username, userId: emp.userId })}
+              onToggleLock={toggleLock}
+              onDelete={remove}
+            />
+          )}
+        </DetailColumn>
+      )}
       </div>
 
       {modal && (
@@ -171,7 +172,7 @@ export function EmployeeManager({ basePath }: { basePath: string }) {
           onClose={() => setModal(null)}
           onSaved={() => {
             setModal(null);
-            void reload();
+            void refresh();
           }}
         />
       )}
@@ -180,7 +181,7 @@ export function EmployeeManager({ basePath }: { basePath: string }) {
         <ResetPasswordModal
           employee={resetTarget}
           onClose={() => setResetTarget(null)}
-          onSuccess={() => void reload()}
+          onSuccess={() => void refresh()}
         />
       )}
     </>

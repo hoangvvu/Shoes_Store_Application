@@ -93,7 +93,7 @@ export const employeeRepository = {
   },
 
   async list(
-    p: { q?: string; role?: string; page: number; size: number },
+    p: { q?: string; role?: string; status?: string; page: number; size: number },
     exec?: Executor,
   ): Promise<{ rows: EmployeeListItemRow[]; total: number }> {
     const offset = (p.page - 1) * p.size;
@@ -106,11 +106,15 @@ export const employeeRepository = {
        LEFT JOIN roles r ON r.role_id = u.role_id
        WHERE e.is_deleted = 0
          AND (@q IS NULL OR LTRIM(RTRIM(CONCAT(e.last_name, N' ', e.first_name))) COLLATE Vietnamese_CI_AI LIKE @qLike OR e.phone LIKE @qLike OR u.username LIKE @qLike)
-         AND (@role IS NULL OR r.role_name = @role)`,
+         AND (@role IS NULL OR r.role_name = @role)
+         AND (@status IS NULL
+              OR (@status = 'LOCKED' AND ISNULL(u.is_locked, 0) = 1)
+              OR (@status = 'ACTIVE' AND ISNULL(u.is_locked, 0) = 0))`,
       {
         q: [sql.NVarChar(100), p.q ?? null],
         qLike: [sql.NVarChar(102), qLike],
         role: [sql.VarChar(30), p.role ?? null],
+        status: [sql.VarChar(10), p.status ?? null],
       },
       exec,
     );
@@ -126,12 +130,16 @@ export const employeeRepository = {
        WHERE e.is_deleted = 0
          AND (@q IS NULL OR LTRIM(RTRIM(CONCAT(e.last_name, N' ', e.first_name))) COLLATE Vietnamese_CI_AI LIKE @qLike OR e.phone LIKE @qLike OR u.username LIKE @qLike)
          AND (@role IS NULL OR r.role_name = @role)
+         AND (@status IS NULL
+              OR (@status = 'LOCKED' AND ISNULL(u.is_locked, 0) = 1)
+              OR (@status = 'ACTIVE' AND ISNULL(u.is_locked, 0) = 0))
        ORDER BY e.employee_id DESC
        OFFSET @offset ROWS FETCH NEXT @size ROWS ONLY`,
       {
         q: [sql.NVarChar(100), p.q ?? null],
         qLike: [sql.NVarChar(102), qLike],
         role: [sql.VarChar(30), p.role ?? null],
+        status: [sql.VarChar(10), p.status ?? null],
         offset: [sql.Int, offset],
         size: [sql.Int, p.size],
       },

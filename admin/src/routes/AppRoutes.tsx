@@ -7,9 +7,7 @@ import WarehouseLayout from '../layouts/WarehouseLayout';
 
 // Admin pages
 import AdminCatalogPage from '../pages/admin/AdminCatalogPage';
-import AdminCustomerDetailPage from '../pages/admin/AdminCustomerDetailPage';
 import AdminCustomersPage from '../pages/admin/AdminCustomersPage';
-import AdminEmployeeDetailPage from '../pages/admin/AdminEmployeeDetailPage';
 import AdminEmployeesPage from '../pages/admin/AdminEmployeesPage';
 import AdminHomePage from '../pages/admin/AdminHomePage';
 import AdminInventoryPage from '../pages/admin/AdminInventoryPage';
@@ -27,7 +25,6 @@ import AdminNotificationsPage from '../pages/admin/AdminNotificationsPage';
 import AdminPromotionsPage from '../pages/admin/AdminPromotionsPage';
 
 // Sales pages
-import SalesCustomerDetailPage from '../pages/sales/SalesCustomerDetailPage';
 import SalesCustomersPage from '../pages/sales/SalesCustomersPage';
 import SalesHomePage from '../pages/sales/SalesHomePage';
 import SalesInvoicesPage from '../pages/sales/SalesInvoicesPage';
@@ -42,8 +39,7 @@ import SalesReportsPage from '../pages/sales/SalesReportsPage';
 import WarehouseHomePage from '../pages/warehouse/WarehouseHomePage';
 import WarehouseInventoryPage from '../pages/warehouse/WarehouseInventoryPage';
 import WarehouseReceiptsPage from '../pages/warehouse/WarehouseReceiptsPage';
-import WarehouseStockCardsPage from '../pages/warehouse/WarehouseStockCardsPage';
-import WarehouseStocktakePage from '../pages/warehouse/WarehouseStocktakePage';
+import WarehouseReportsPage from '../pages/warehouse/WarehouseReportsPage';
 import WarehouseSuppliersPage from '../pages/warehouse/WarehouseSuppliersPage';
 
 // Common pages
@@ -65,9 +61,7 @@ export function AppRoutes() {
         <Route path="/admin" element={<AdminLayout />}>
           <Route index element={<AdminHomePage />} />
           <Route path="employees" element={<AdminEmployeesPage />} />
-          <Route path="employees/:id" element={<AdminEmployeeDetailPage />} />
           <Route path="customers" element={<AdminCustomersPage />} />
-          <Route path="customers/:id" element={<AdminCustomerDetailPage />} />
           <Route path="pos" element={<AdminPosPage />} />
           <Route path="orders" element={<AdminOrdersPage />} />
           <Route path="invoices" element={<AdminInvoicesPage />} />
@@ -92,7 +86,6 @@ export function AppRoutes() {
         <Route path="/sales" element={<SalesLayout />}>
           <Route index element={<SalesHomePage />} />
           <Route path="customers" element={<SalesCustomersPage />} />
-          <Route path="customers/:id" element={<SalesCustomerDetailPage />} />
           <Route path="pos" element={<SalesPosPage />} />
           <Route path="orders" element={<SalesOrdersPage />} />
           <Route path="invoices" element={<SalesInvoicesPage />} />
@@ -113,9 +106,7 @@ export function AppRoutes() {
           <Route path="inventory" element={<WarehouseInventoryPage />} />
           <Route path="receipts" element={<WarehouseReceiptsPage />} />
           <Route path="suppliers" element={<WarehouseSuppliersPage />} />
-          <Route path="stocktake" element={<WarehouseStocktakePage />} />
-          <Route path="stock-cards" element={<WarehouseStockCardsPage />} />
-          <Route path="reports" element={<Navigate to="/warehouse/inventory" replace />} />
+          <Route path="reports" element={<WarehouseReportsPage />} />
           <Route path="profile" element={<ProfilePage />} />
           <Route path="*" element={<PlaceholderPage role="WAREHOUSE" />} />
         </Route>
