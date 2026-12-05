@@ -72,17 +72,23 @@ export interface LocationReportRow {
   percentage: number;
 }
 
+export type FinancialFilterMode = 'year' | 'quarter' | 'month' | 'range';
+
 export interface FinancialMatrixRow {
   label: string;
   q1: number;
   q2: number;
   q3: number;
   q4: number;
+  values: number[];
   total: number;
 }
 
 export interface FinancialMatrixReport {
+  mode: FinancialFilterMode;
   year: number;
+  periodTitle: string;
+  columns: string[];
   rows: FinancialMatrixRow[];
 }
 

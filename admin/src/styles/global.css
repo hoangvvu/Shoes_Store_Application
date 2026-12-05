@@ -453,39 +453,547 @@ h3 { margin: 0 0 12px; font-size: 16px; }
 .banner-form-error { padding: 10px 14px; background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; color: #dc2626; font-size: 13px; font-weight: 600; }
 
 
+/* ===== Bố cục Báo cáo 2 cột: Bảng thống kê + Biểu đồ minh họa bên cạnh ===== */
+.report-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.42fr) minmax(330px, 0.92fr);
+  gap: 20px;
+  align-items: start;
+}
+@media (max-width: 1180px) {
+  .report-split {
+    grid-template-columns: 1fr;
+  }
+}
+.report-panel {
+  border: 1px solid #e3e8f2;
+  border-radius: 12px;
+  padding: 16px;
+  background: #fff;
+}
+.report-panel--chart {
+  background: #fafbfe;
+  position: sticky;
+  top: 84px;
+}
+.report-panel__title {
+  margin: 0 0 4px;
+  font-size: 15.5px;
+  font-weight: 700;
+  color: #0f172a;
+}
+.report-panel__sub {
+  margin: 0 0 14px;
+  font-size: 12.5px;
+  color: #64748b;
+}
+.table--compact {
+  font-size: 13.5px;
+}
+.table--compact th {
+  padding: 9px 8px;
+  font-size: 12.5px;
+}
+.table--compact td {
+  padding: 9px 8px;
+}
+.table--compact td.num {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin-bottom: 14px;
+  font-size: 12.5px;
+  color: #334155;
+}
+.chart-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+.chart-legend__dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  display: inline-block;
+}
+.hbar-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.hbar-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.hbar-row__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12.5px;
+}
+.hbar-row__label {
+  font-weight: 600;
+  color: #1e293b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hbar-row__val {
+  font-weight: 700;
+  color: #0f172a;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.hbar-track {
+  display: flex;
+  height: 12px;
+  width: 100%;
+  background: #e2e8f0;
+  border-radius: 999px;
+  overflow: hidden;
+}
+.hbar-seg {
+  height: 100%;
+  transition: width 0.3s ease;
+}
+
+.vchart-wrap {
+  position: relative;
+  display: flex;
+  gap: 8px;
+  padding-top: 8px;
+}
+.vchart-yaxis {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 210px;
+  padding-bottom: 24px;
+  font-size: 10.5px;
+  color: #64748b;
+  text-align: right;
+  min-width: 48px;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+.vchart-plot {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+}
+.vchart-grid {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 186px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  pointer-events: none;
+}
+.vchart-grid__line {
+  width: 100%;
+  border-top: 1px dashed #cbd5e1;
+}
+.vchart-cols {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  height: 210px;
+  padding: 0 6px;
+}
+.vchart-col {
+  flex: 1 0 34px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  height: 100%;
+}
+.vchart-col__val {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #1e293b;
+  white-space: nowrap;
+  margin-bottom: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.vchart-col__stack {
+  width: 24px;
+  display: flex;
+  flex-direction: column-reverse;
+  border-radius: 5px 5px 0 0;
+  overflow: hidden;
+  transition: height 0.3s ease;
+}
+.vchart-col__seg {
+  width: 100%;
+}
+.vchart-col__label {
+  height: 24px;
+  line-height: 24px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #475569;
+  white-space: nowrap;
+}
+.vchart-keylist {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 12px;
+  padding-top: 10px;
+  border-top: 1px solid #e2e8f0;
+}
+@media (max-width: 600px) {
+  .vchart-keylist {
+    grid-template-columns: 1fr;
+  }
+}
+.vchart-keyitem {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 11.5px;
+  color: #334155;
+}
+.vchart-keyitem__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vchart-keyitem__val {
+  font-weight: 700;
+  color: #0f172a;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.report-panel__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.chart-mode-toggle {
+  display: inline-flex;
+  background: #e2e8f0;
+  border-radius: 8px;
+  padding: 2px;
+  gap: 2px;
+}
+.chart-mode-toggle button {
+  border: 0;
+  background: transparent;
+  padding: 4px 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #475569;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.chart-mode-toggle button.active {
+  background: #fff;
+  color: #1d4ed8;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
+}
+.recharts-custom-tip {
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 10px 12px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+  font-size: 12.5px;
+  min-width: 190px;
+}
+.recharts-custom-tip__title {
+  font-weight: 700;
+  color: #0f172a;
+  margin-bottom: 6px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid #eef2f6;
+}
+.recharts-custom-tip__row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  margin: 3px 0;
+}
+.recharts-custom-tip__name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #475569;
+}
+.recharts-custom-tip__dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  display: inline-block;
+}
+.recharts-custom-tip__val {
+  font-variant-numeric: tabular-nums;
+}
+.recharts-custom-tip__extra {
+  margin-top: 6px;
+  padding-top: 5px;
+  border-top: 1px dashed #e2e8f0;
+  font-size: 11.5px;
+  color: #475569;
+  font-weight: 600;
+}
+.chart-summary-strip {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-top: 10px;
+  padding: 9px 12px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  font-size: 12px;
+}
+.location-donut-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #e2e8f0;
+}
+.donut-center-label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  text-align: center;
+}
+.donut-center-label span {
+  font-size: 10.5px;
+  color: #64748b;
+}
+.donut-center-label strong {
+  font-size: 12.5px;
+  color: #0f172a;
+}
+.donut-legend-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+  min-width: 150px;
+}
+.donut-legend-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12.5px;
+  color: #334155;
+}
+.donut-legend-item__left {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+}
+.table-total-row {
+  background-color: #f8fafc;
+  font-weight: 700;
+}
+
 /* ==========================================================================
-   PRINT STYLES (In ấn báo cáo & Xuất PDF)
+   PRINT STYLES (In ấn báo cáo & Xuất PDF chuẩn A4 chuyên nghiệp)
    ========================================================================== */
 .print-only {
   display: none;
 }
 
 @media print {
-  /* Ẩn thanh bên, thanh điều hướng, nút bấm, bộ lọc */
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  /* Ẩn hoàn toàn sidebar, topbar, bộ lọc, phân trang, nút thao tác */
   aside,
   .sidebar,
-  .sidebar-layout__sidebar,
+  .topbar,
+  .backdrop,
+  .page-header,
   .page-header__actions,
   .search-bar,
+  .search-bar-wrap,
   .tabs,
   .pagination,
   .btn,
-  .no-print {
+  .no-print,
+  .chart-mode-toggle {
     display: none !important;
   }
 
-  body, html {
+  html,
+  body,
+  #root,
+  .shell {
     background: #fff !important;
-    color: #000 !important;
+    color: #0f172a !important;
+    height: auto !important;
+    min-height: 0 !important;
     font-size: 10pt !important;
   }
 
-  .main, .content, .card {
-    box-shadow: none !important;
-    border: none !important;
+  /* Xóa lề trái 260px của sidebar để trang in căn giữa trọn vẹn A4 */
+  .shell__main {
+    margin-left: 0 !important;
+    width: 100% !important;
+    display: block !important;
+  }
+
+  .content {
     padding: 0 !important;
     margin: 0 !important;
     width: 100% !important;
+  }
+
+  .card.report-card {
+    box-shadow: none !important;
+    border: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: transparent !important;
+  }
+
+  /* Header báo cáo chính thức */
+  .print-only {
+    display: block !important;
+  }
+
+  .print-header {
+    margin-bottom: 14px;
+    padding-bottom: 12px;
+    border-bottom: 2px solid #1e3a8a;
+  }
+  .print-header__top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 16px;
+    margin-bottom: 12px;
+  }
+  .print-header__logo {
+    font-size: 18pt;
+    font-weight: 800;
+    letter-spacing: 2px;
+    color: #1e3a8a;
+    line-height: 1.1;
+  }
+  .print-header__org {
+    font-size: 9pt;
+    font-weight: 700;
+    color: #334155;
+    margin-top: 2px;
+  }
+  .print-header__addr {
+    font-size: 8.5pt;
+    color: #64748b;
+    margin-top: 2px;
+  }
+  .print-header__meta {
+    text-align: right;
+    font-size: 8.5pt;
+    color: #334155;
+    line-height: 1.5;
+  }
+  .print-header__title-box {
+    text-align: center;
+    padding-top: 8px;
+    border-top: 1px solid #cbd5e1;
+  }
+  .print-header__title-box h1 {
+    margin: 0;
+    font-size: 14.5pt;
+    font-weight: 800;
+    color: #0f172a;
+    letter-spacing: 0.4px;
+  }
+  .print-header__title-box p {
+    margin: 4px 0 0;
+    font-size: 9.5pt;
+    color: #475569;
+    font-style: italic;
+  }
+
+  /* 3 thẻ KPI nằm gọn trên 1 hàng */
+  .stats-grid {
+    display: grid !important;
+    grid-template-columns: repeat(3, 1fr) !important;
+    gap: 10px !important;
+    margin-bottom: 14px !important;
+    break-inside: avoid;
+  }
+  .stat {
+    padding: 10px 12px !important;
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 8px !important;
+    box-shadow: none !important;
+    break-inside: avoid;
+  }
+  .stat__icon {
+    width: 34px !important;
+    height: 34px !important;
+  }
+  .stat__label {
+    font-size: 8.5pt !important;
+  }
+  .stat__value {
+    font-size: 12pt !important;
+  }
+  .stat__hint {
+    font-size: 7.5pt !important;
+  }
+
+  /* Bố cục in: Bảng tràn 100% chiều ngang rõ nét, biểu đồ vector nằm gọn bên dưới */
+  .report-split {
+    display: block !important;
+  }
+  .report-panel {
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 8px !important;
+    padding: 12px 14px !important;
+    margin-bottom: 14px !important;
+    background: #fff !important;
+  }
+  .report-panel--chart {
+    position: static !important;
+    top: auto !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+  .report-panel__title {
+    font-size: 11pt !important;
+    color: #0f172a !important;
+  }
+  .report-panel__sub {
+    font-size: 8.5pt !important;
+    margin-bottom: 8px !important;
   }
 
   .table-wrap {
@@ -496,26 +1004,71 @@ h3 { margin: 0 0 12px; font-size: 16px; }
     border-collapse: collapse !important;
     width: 100% !important;
   }
-
+  table.table thead {
+    display: table-header-group;
+  }
+  table.table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
   table.table th,
   table.table td {
-    border: 1px solid #333 !important;
-    padding: 5px 8px !important;
-    font-size: 9.5pt !important;
+    border: 1px solid #cbd5e1 !important;
+    padding: 6px 8px !important;
+    font-size: 9pt !important;
   }
-
   table.table th {
-    background-color: #f2f2f2 !important;
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
+    background-color: #eef2ff !important;
+    color: #1e293b !important;
+    font-weight: 700 !important;
+  }
+  table.table tbody tr:nth-child(even) {
+    background-color: #f8fafc !important;
+  }
+  table.table tr.table-total-row {
+    background-color: #e2e8f0 !important;
+    font-weight: 800 !important;
   }
 
-  .print-only {
-    display: block !important;
+  /* Khung chữ ký cuối trang báo cáo */
+  .print-footer {
+    margin-top: 18px;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .print-footer__date {
+    text-align: right;
+    font-style: italic;
+    font-size: 9.5pt;
+    color: #334155;
+    margin-bottom: 10px;
+  }
+  .print-footer__signs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 20px;
+    text-align: center;
+  }
+  .print-footer__col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    font-size: 9.5pt;
+  }
+  .print-footer__col span {
+    font-size: 8.5pt;
+    font-style: italic;
+    color: #64748b;
+  }
+  .print-footer__signer {
+    margin-top: 46px;
+    font-weight: 700;
+    color: #0f172a;
   }
 
   @page {
     size: A4 landscape;
-    margin: 12mm;
+    margin: 12mm 14mm;
   }
 }

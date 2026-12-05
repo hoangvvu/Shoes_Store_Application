@@ -3,6 +3,7 @@ import type {
   DateRange,
   EmployeeMatrixRow,
   EmployeeSales,
+  FinancialMatrixParams,
   FinancialMatrixReport,
   InventoryMovementRow,
   LocationReport,
@@ -55,8 +56,9 @@ export const reportService = {
     const { data } = await api.get<LocationReport[]>('/reports/locations', { params: r });
     return data;
   },
-  async financialMatrix(year: number): Promise<FinancialMatrixReport> {
-    const { data } = await api.get<FinancialMatrixReport>('/reports/financial-matrix', { params: { year } });
+  async financialMatrix(params: number | FinancialMatrixParams): Promise<FinancialMatrixReport> {
+    const query = typeof params === 'number' ? { mode: 'year', year: params } : params;
+    const { data } = await api.get<FinancialMatrixReport>('/reports/financial-matrix', { params: query });
     return data;
   },
   async employeeMatrix(year: number): Promise<EmployeeMatrixRow[]> {

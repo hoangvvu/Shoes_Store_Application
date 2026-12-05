@@ -1,13 +1,15 @@
 import type { Request, Response } from 'express';
+import { ROLES } from '../constants/auth.constant';
+import { AppError } from '../errors/AppError';
 import { reportService } from '../services/report.service';
 import type {
   DateRangeQuery,
+  FinancialMatrixQuery,
   LocationReportQuery,
   RevenueQuery,
   StockReportQuery,
   TopCustomersQuery,
   TopProductsQuery,
-  YearQuery,
 } from '../validators/report.validator';
 
 async function sendExcelOrJson<T>(
@@ -17,6 +19,9 @@ async function sendExcelOrJson<T>(
   getData: () => Promise<T>,
 ) {
   if (req.query.format === 'xlsx') {
+    if (req.user?.role !== ROLES.ADMIN) {
+      throw AppError.forbidden('Chỉ Quản trị viên mới có quyền xuất báo cáo Excel');
+    }
     const buffer = await reportService.exportExcel(key, req.query as Record<string, unknown>);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename=bao-cao-${key}-${new Date().toISOString().slice(0, 10)}.xlsx`);
@@ -82,9 +87,8 @@ export const reportController = {
   },
 
   async financialMatrix(req: Request, res: Response) {
-    const year = Number(req.query.year) || new Date().getFullYear();
     await sendExcelOrJson(req, res, 'financial-matrix', () =>
-      reportService.getFinancialMatrix(year),
+      reportService.getFinancialMatrix(req.query as unknown as FinancialMatrixQuery),
     );
   },
 
