@@ -27,7 +27,6 @@ r.get('/stock', requireRole(ADMIN, WAREHOUSE), validate(stockReportQuery, 'query
 r.get('/inventory-movement', requireRole(ADMIN, WAREHOUSE), validate(dateRangeQuery, 'query'), h(c.inventoryMovement));
 r.get('/top-customers', requireRole(ADMIN), validate(topCustomersQuery, 'query'), h(c.topCustomers));
 r.get('/employees', requireRole(ADMIN), validate(dateRangeQuery, 'query'), h(c.employees));
-r.get('/returns', requireRole(ADMIN), validate(dateRangeQuery, 'query'), h(c.returns));
 r.get('/locations', requireRole(ADMIN), validate(locationReportQuery, 'query'), h(c.locations));
 r.get('/financial-matrix', requireRole(ADMIN), validate(financialMatrixQuery, 'query'), h(c.financialMatrix));
 r.get('/employee-matrix', requireRole(ADMIN), validate(yearQuery, 'query'), h(c.employeeMatrix));

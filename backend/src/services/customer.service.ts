@@ -1,5 +1,5 @@
 import { ROLES } from '../constants/auth.constant';
-import { withTransaction } from '../config/database';
+import { withTransaction, type Executor } from '../config/database';
 import { AppError } from '../errors/AppError';
 import { addressRepository } from '../repositories/address.repository';
 import { customerRepository } from '../repositories/customer.repository';
@@ -7,15 +7,28 @@ import { invoiceRepository } from '../repositories/invoice.repository';
 import { userRepository } from '../repositories/user.repository';
 import type { AuthUser } from '../types/express';
 import { yearsAgo } from '../utils/age';
+import { hashPassword } from '../utils/hashPassword';
 import { toPaged } from '../utils/pagination';
 import { normalizePhone } from '../utils/phone';
 import { setActor } from '../utils/session';
 import { isDuplicateKey } from '../utils/sqlError';
-import type { CreateCustomerInput, CustomerListQuery, UpdateCustomerInput } from '../validators/customer.validator';
+import type {
+  CreateCustomerAccountInput, CreateCustomerInput, CustomerListQuery, UpdateCustomerInput,
+} from '../validators/customer.validator';
 
 import { searchCache, SEARCH_TTL, invalidateAfter } from './cache.service';
 const PHONE_TAKEN = () => AppError.conflict('Số điện thoại đã được đăng ký', 'PHONE_TAKEN');
 const NOT_FOUND = () => AppError.notFound('Không tìm thấy khách hàng', 'CUSTOMER_NOT_FOUND');
+const USERNAME_TAKEN = () => AppError.conflict('Tên đăng nhập đã được sử dụng', 'USERNAME_TAKEN');
+const ALREADY_HAS_ACCOUNT = () => AppError.conflict('Khách hàng này đã có tài khoản', 'CUSTOMER_HAS_ACCOUNT');
+
+/** Tạo user gắn với khách (gọi trong transaction đang mở). `passwordHash` đã băm sẵn ngoài transaction. */
+async function addAccount(customerId: number, username: string, passwordHash: string, tx: Executor) {
+  if (await userRepository.usernameExists(username, tx)) throw USERNAME_TAKEN();
+  const role = await userRepository.findRoleByName(ROLES.CUSTOMER, tx);
+  if (!role) throw AppError.notFound('Không tìm thấy vai trò khách hàng', 'ROLE_NOT_FOUND');
+  await userRepository.insert({ username, passwordHash, roleId: role.roleId, userType: role.userType, customerId }, tx);
+}
 
 export const customerService = {
   async list(q: CustomerListQuery) {
@@ -48,26 +61,47 @@ export const customerService = {
     return { ...customer, hasAccount, addresses, recentOrders };
   },
 
-  /** Thêm khách tại quầy: chỉ tạo customers, không có tài khoản. */
+  /** Thêm khách tại quầy; nếu có `account` thì tạo luôn tài khoản đăng nhập (cùng một transaction). */
   async create(actor: AuthUser, input: CreateCustomerInput) {
     const phone = normalizePhone(input.phone);
+    const passwordHash = input.account ? await hashPassword(input.account.password) : null; // băm ngoài transaction
     try {
       const id = await withTransaction(async (tx) => {
         await setActor(tx, actor.userId);
         if (await customerRepository.phoneExists(phone, null, tx)) throw PHONE_TAKEN();
-        return customerRepository.insert(
+        const customerId = await customerRepository.insert(
           {
             lastName: input.lastName, firstName: input.firstName, phone, gender: input.gender,
             dateOfBirth: input.dateOfBirth, email: input.email,
           },
           tx,
         );
+        if (input.account && passwordHash) await addAccount(customerId, input.account.username, passwordHash, tx);
+        return customerId;
       });
       return this.getDetail(id);
     } catch (err) {
       if (isDuplicateKey(err, 'uq_customers_phone')) throw PHONE_TAKEN();
+      if (isDuplicateKey(err, 'uq_users_username')) throw USERNAME_TAKEN();
       throw err;
     }
+  },
+
+  /** Tạo tài khoản cho khách đã có (đang "Tại quầy"): sau đó hasAccount = true. */
+  async createAccount(actor: AuthUser, customerId: number, input: CreateCustomerAccountInput) {
+    const passwordHash = await hashPassword(input.password);
+    try {
+      await withTransaction(async (tx) => {
+        await setActor(tx, actor.userId);
+        if (!(await customerRepository.findById(customerId, tx))) throw NOT_FOUND();
+        if (await customerRepository.hasAccount(customerId, tx)) throw ALREADY_HAS_ACCOUNT();
+        await addAccount(customerId, input.username, passwordHash, tx);
+      });
+    } catch (err) {
+      if (isDuplicateKey(err, 'uq_users_username')) throw USERNAME_TAKEN();
+      throw err;
+    }
+    return this.getDetail(customerId);
   },
 
   /** Khách chỉ sửa hồ sơ của chính mình; NV/Admin sửa được mọi khách. */
@@ -112,6 +146,7 @@ export const customerService = {
 // Sau khi ghi thành công thì invalidate cache tìm kiếm liên quan
 invalidateAfter(customerService, {
   create: ['customers'],
+  createAccount: ['customers'],
   update: ['customers', 'orders', 'reviews'],
   remove: ['customers', 'orders', 'reviews'],
 });

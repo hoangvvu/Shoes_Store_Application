@@ -152,7 +152,18 @@ export default function ProductDetailScreen() {
         'Thành công',
         warning ? `Đã thêm vào giỏ hàng. ${warning}` : 'Đã thêm sản phẩm vào giỏ hàng!',
         [
-          { text: 'Tiếp tục xem', style: 'cancel' },
+          {
+            text: 'Tiếp tục xem',
+            style: 'cancel',
+            // Quay lại màn hình trước đó (trang chủ) - stack giữ nguyên vị trí cuộn
+            onPress: () => {
+              if (router.canGoBack()) {
+                router.back();
+              } else {
+                router.replace('/(tabs)');
+              }
+            },
+          },
           {
             text: 'Đến giỏ hàng',
             onPress: () => router.push('/(tabs)/cart'),

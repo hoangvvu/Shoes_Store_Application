@@ -197,7 +197,7 @@ GO
 CREATE TABLE promotions (
     promotion_id   INT IDENTITY(1,1) PRIMARY KEY,           -- MaCTKM
     promotion_name NVARCHAR(150) NOT NULL,
-    promo_type     VARCHAR(10) NOT NULL DEFAULT 'ALL' CONSTRAINT ck_promo_type CHECK (promo_type IN ('ALL','PRODUCT','INVOICE','VOUCHER')),
+    promo_type     VARCHAR(10) NOT NULL CONSTRAINT ck_promo_type CHECK (promo_type IN ('PRODUCT','INVOICE','VOUCHER')),
     start_date     DATE NOT NULL,
     end_date       DATE NOT NULL,
     is_active      BIT NOT NULL DEFAULT 1,
@@ -207,49 +207,28 @@ CREATE TABLE promotions (
 );
 
 CREATE TABLE promotion_products (                           -- KM theo SP
-    promotion_id        INT NOT NULL REFERENCES promotions(promotion_id),
-    product_id          INT NOT NULL REFERENCES products(product_id),
-    discount_type       VARCHAR(10) NOT NULL DEFAULT 'PERCENT' CONSTRAINT ck_pp_discount_type CHECK (discount_type IN ('PERCENT','FIXED')),
-    discount_percent    DECIMAL(5,2) NOT NULL DEFAULT 0 CONSTRAINT ck_pp_pct CHECK (discount_percent >= 0 AND discount_percent <= 100),
-    discount_amount     DECIMAL(18,2) NULL,                 -- số tiền giảm cố định khi discount_type = 'FIXED'
-    max_discount_amount DECIMAL(18,2) NULL CONSTRAINT ck_pp_max_disc CHECK (max_discount_amount IS NULL OR max_discount_amount > 0), -- giảm tối đa khi discount_type = 'PERCENT'
-    PRIMARY KEY (promotion_id, product_id),
-    CONSTRAINT ck_pp_discount_rule CHECK (
-        (discount_type = 'PERCENT' AND discount_percent > 0 AND discount_percent <= 100)
-        OR (discount_type = 'FIXED' AND discount_amount IS NOT NULL AND discount_amount > 0)
-    )
+    promotion_id     INT NOT NULL REFERENCES promotions(promotion_id),
+    product_id       INT NOT NULL REFERENCES products(product_id),
+    discount_percent DECIMAL(5,2) NOT NULL CONSTRAINT ck_pp_pct CHECK (discount_percent > 0 AND discount_percent <= 100),
+    PRIMARY KEY (promotion_id, product_id)
 );
 
 CREATE TABLE promotion_invoice_tiers (                      -- KM theo mức tiền HD
-    promotion_id        INT NOT NULL REFERENCES promotions(promotion_id),
-    min_invoice_amount  DECIMAL(18,2) NOT NULL CONSTRAINT ck_pit_min CHECK (min_invoice_amount >= 0),
-    discount_type       VARCHAR(10) NOT NULL DEFAULT 'PERCENT' CONSTRAINT ck_pit_discount_type CHECK (discount_type IN ('PERCENT','FIXED')),
-    discount_percent    DECIMAL(5,2) NOT NULL DEFAULT 0 CONSTRAINT ck_pit_pct CHECK (discount_percent >= 0 AND discount_percent <= 100),
-    discount_amount     DECIMAL(18,2) NULL,                 -- số tiền giảm cố định khi discount_type = 'FIXED'
-    max_discount_amount DECIMAL(18,2) NULL CONSTRAINT ck_pit_max_disc CHECK (max_discount_amount IS NULL OR max_discount_amount > 0), -- giảm tối đa khi discount_type = 'PERCENT'
-    PRIMARY KEY (promotion_id, min_invoice_amount),
-    CONSTRAINT ck_pit_discount_rule CHECK (
-        (discount_type = 'PERCENT' AND discount_percent > 0 AND discount_percent <= 100)
-        OR (discount_type = 'FIXED' AND discount_amount IS NOT NULL AND discount_amount > 0)
-    )
+    promotion_id       INT NOT NULL REFERENCES promotions(promotion_id),
+    min_invoice_amount DECIMAL(18,2) NOT NULL CONSTRAINT ck_pit_min CHECK (min_invoice_amount >= 0),
+    discount_percent   DECIMAL(5,2) NOT NULL CONSTRAINT ck_pit_pct CHECK (discount_percent > 0 AND discount_percent <= 100),
+    PRIMARY KEY (promotion_id, min_invoice_amount)
 );
 
 CREATE TABLE promotion_vouchers (                           -- KM theo voucher
-    promotion_id        INT NOT NULL REFERENCES promotions(promotion_id),
-    voucher_code        VARCHAR(30) NOT NULL UNIQUE,        -- không tái sử dụng mã cũ
-    discount_type       VARCHAR(10) NOT NULL DEFAULT 'PERCENT' CONSTRAINT ck_pv_discount_type CHECK (discount_type IN ('PERCENT','FIXED')),
-    discount_percent    DECIMAL(5,2) NOT NULL DEFAULT 0 CONSTRAINT ck_pv_pct CHECK (discount_percent >= 0 AND discount_percent <= 100),
-    discount_amount     DECIMAL(18,2) NULL,                 -- số tiền giảm cố định khi discount_type = 'FIXED'
-    max_discount_amount DECIMAL(18,2) NULL CONSTRAINT ck_pv_max_disc CHECK (max_discount_amount IS NULL OR max_discount_amount > 0), -- giảm tối đa khi discount_type = 'PERCENT'
-    usage_limit         INT NULL CONSTRAINT ck_pv_limit CHECK (usage_limit > 0),
-    used_count          INT NOT NULL DEFAULT 0 CONSTRAINT ck_pv_used CHECK (used_count >= 0),
-    is_deleted          BIT NOT NULL DEFAULT 0,
-    deleted_at          DATETIME2(3) NULL,
-    PRIMARY KEY (promotion_id, voucher_code),
-    CONSTRAINT ck_pv_discount_rule CHECK (
-        (discount_type = 'PERCENT' AND discount_percent > 0 AND discount_percent <= 100)
-        OR (discount_type = 'FIXED' AND discount_amount IS NOT NULL AND discount_amount > 0)
-    )
+    promotion_id     INT NOT NULL REFERENCES promotions(promotion_id),
+    voucher_code     VARCHAR(30) NOT NULL UNIQUE,           -- không tái sử dụng mã cũ
+    discount_percent DECIMAL(5,2) NOT NULL CONSTRAINT ck_pv_pct CHECK (discount_percent > 0 AND discount_percent <= 100),
+    usage_limit      INT NULL CONSTRAINT ck_pv_limit CHECK (usage_limit > 0),
+    used_count       INT NOT NULL DEFAULT 0 CONSTRAINT ck_pv_used CHECK (used_count >= 0),
+    is_deleted       BIT NOT NULL DEFAULT 0,
+    deleted_at       DATETIME2(3) NULL,
+    PRIMARY KEY (promotion_id, voucher_code)
 );
 GO
 
@@ -258,7 +237,7 @@ GO
    invoices = ĐƠN HÀNG (cả online lẫn bán tại quầy) – giữ tên bảng của cô.
    Tách 2 khái niệm:
      * order_status  : xử lý/giao hàng  (cột này, có lịch sử)
-     * payment_status: thanh toán       (KHÔNG lưu cột, suy ra từ payments/refunds
+     * payment_status: thanh toán       (KHÔNG lưu cột, suy ra từ payments
                                          qua view vw_invoice_payment_status
                                          -> không thể lệch dữ liệu)
    --------------------------------------------------------------------- */
@@ -316,7 +295,7 @@ CREATE TABLE order_status_history (
 GO
 
 /* ---------------------------------------------------------------------
-   6. THANH TOÁN & HOÀN TIỀN & ĐỔI TRẢ
+   6. THANH TOÁN
    --------------------------------------------------------------------- */
 CREATE TABLE payment_methods (
     method_id   INT IDENTITY(1,1) PRIMARY KEY,
@@ -328,7 +307,7 @@ CREATE TABLE payment_methods (
     deleted_at  DATETIME2(3) NULL
 );
 
--- Giao dịch thu tiền. Hoàn tiền KHÔNG còn là trạng thái ở đây mà nằm ở bảng refunds
+-- Giao dịch thu tiền
 CREATE TABLE payments (
     payment_id       INT IDENTITY(1,1) PRIMARY KEY,
     invoice_id       INT NOT NULL REFERENCES invoices(invoice_id),
@@ -345,50 +324,8 @@ CREATE TABLE payments (
     CONSTRAINT ck_pay_paid_at CHECK (status <> 'SUCCESS' OR paid_at IS NOT NULL)
 );
 
--- Yêu cầu trả hàng (quy trình riêng, độc lập với hoàn tiền)
-CREATE TABLE [returns] (
-    return_id    INT IDENTITY(1,1) PRIMARY KEY,
-    invoice_id   INT NOT NULL REFERENCES invoices(invoice_id),
-    reason       NVARCHAR(500) NOT NULL,
-    status       VARCHAR(10) NOT NULL DEFAULT 'REQUESTED',
-    requested_at DATETIME2(3) NOT NULL DEFAULT SYSUTCDATETIME(),
-    processed_by INT NULL REFERENCES employees(employee_id),
-    processed_at DATETIME2(3) NULL,
-    staff_note   NVARCHAR(500) NULL,
-    is_deleted   BIT NOT NULL DEFAULT 0,
-    deleted_at   DATETIME2(3) NULL,
-    CONSTRAINT ck_ret_status CHECK (status IN ('REQUESTED','APPROVED','REJECTED','RECEIVED','CANCELLED'))
-);
-
--- Hàng trả: số lượng không vượt số đã mua (trigger). RESALABLE được nhập lại kho, DAMAGED thì không
-CREATE TABLE return_items (
-    return_id      INT NOT NULL REFERENCES [returns](return_id),
-    variant_id     INT NOT NULL REFERENCES product_variants(variant_id),
-    quantity       INT NOT NULL CONSTRAINT ck_ri_qty CHECK (quantity > 0),
-    item_condition VARCHAR(10) NOT NULL DEFAULT 'RESALABLE' CONSTRAINT ck_ri_cond CHECK (item_condition IN ('RESALABLE','DAMAGED')),
-    PRIMARY KEY (return_id, variant_id)
-);
-
--- Giao dịch hoàn tiền. return_id NULL = hoàn tiền không qua trả hàng (vd. hủy đơn đã thanh toán)
-CREATE TABLE refunds (
-    refund_id        INT IDENTITY(1,1) PRIMARY KEY,
-    payment_id       INT NOT NULL REFERENCES payments(payment_id),
-    return_id        INT NULL REFERENCES [returns](return_id),
-    method_id        INT NOT NULL REFERENCES payment_methods(method_id),
-    amount           DECIMAL(18,2) NOT NULL CONSTRAINT ck_ref_amount CHECK (amount > 0),
-    status           VARCHAR(10) NOT NULL DEFAULT 'PENDING' CONSTRAINT ck_ref_status CHECK (status IN ('PENDING','SUCCESS','FAILED')),
-    reason           NVARCHAR(255) NOT NULL,
-    transaction_code VARCHAR(100) NULL,
-    processed_by     INT NULL REFERENCES employees(employee_id),
-    requested_at     DATETIME2(3) NOT NULL DEFAULT SYSUTCDATETIME(),
-    completed_at     DATETIME2(3) NULL,
-    is_deleted       BIT NOT NULL DEFAULT 0,
-    deleted_at       DATETIME2(3) NULL,
-    CONSTRAINT ck_ref_completed CHECK (status <> 'SUCCESS' OR completed_at IS NOT NULL)
-);
-
 /* ---------------------------------------------------------------------
-   7. SỔ KHO & NHẬT KÝ HỆ THỐNG
+   7. SỔ KHO
    --------------------------------------------------------------------- */
 -- Sổ cái tồn kho, append-only. Mỗi nguồn chứng từ có cột FK riêng (không dùng đa hình)
 CREATE TABLE inventory_transactions (
@@ -401,41 +338,19 @@ CREATE TABLE inventory_transactions (
     reason              NVARCHAR(255) NULL,
     purchase_receipt_id INT NULL REFERENCES purchase_receipts(receipt_id),
     invoice_id          INT NULL REFERENCES invoices(invoice_id),
-    return_id           INT NULL REFERENCES [returns](return_id),
     created_by          INT NULL REFERENCES users(user_id), -- NULL = hệ thống
     created_at          DATETIME2(3) NOT NULL DEFAULT SYSUTCDATETIME(),
     CONSTRAINT ck_invtx_type CHECK (transaction_type IN
-        ('IMPORT','IMPORT_REVERSAL','SALE','SALE_CANCEL','RETURN_RESTOCK','ADJUST_IN','ADJUST_OUT')),
+        ('IMPORT','IMPORT_REVERSAL','SALE','SALE_CANCEL','ADJUST_IN','ADJUST_OUT')),
     CONSTRAINT ck_invtx_sign CHECK (
-        (transaction_type IN ('IMPORT','SALE_CANCEL','RETURN_RESTOCK','ADJUST_IN') AND quantity_change > 0) OR
+        (transaction_type IN ('IMPORT','SALE_CANCEL','ADJUST_IN') AND quantity_change > 0) OR
         (transaction_type IN ('IMPORT_REVERSAL','SALE','ADJUST_OUT') AND quantity_change < 0)),
     CONSTRAINT ck_invtx_source CHECK (
-        (transaction_type IN ('IMPORT','IMPORT_REVERSAL') AND purchase_receipt_id IS NOT NULL AND invoice_id IS NULL AND return_id IS NULL) OR
-        (transaction_type IN ('SALE','SALE_CANCEL')       AND invoice_id IS NOT NULL AND purchase_receipt_id IS NULL AND return_id IS NULL) OR
-        (transaction_type = 'RETURN_RESTOCK'              AND return_id IS NOT NULL AND purchase_receipt_id IS NULL AND invoice_id IS NULL) OR
-        (transaction_type IN ('ADJUST_IN','ADJUST_OUT')   AND purchase_receipt_id IS NULL AND invoice_id IS NULL AND return_id IS NULL
+        (transaction_type IN ('IMPORT','IMPORT_REVERSAL') AND purchase_receipt_id IS NOT NULL AND invoice_id IS NULL) OR
+        (transaction_type IN ('SALE','SALE_CANCEL')       AND invoice_id IS NOT NULL AND purchase_receipt_id IS NULL) OR
+        (transaction_type IN ('ADJUST_IN','ADJUST_OUT')   AND purchase_receipt_id IS NULL AND invoice_id IS NULL
                                                           AND reason IS NOT NULL AND created_by IS NOT NULL))
 );
-
--- Nhật ký hành động quan trọng, append-only. KHÔNG ghi mật khẩu/token vào old_values/new_values
-CREATE TABLE audit_logs (
-    audit_id      BIGINT IDENTITY(1,1) PRIMARY KEY,
-    actor_user_id INT NULL REFERENCES users(user_id),       -- NULL = hệ thống tự động
-    action_type   VARCHAR(30) NOT NULL,                     -- USER_LOCK, USER_UNLOCK, USER_ROLE_CHANGE, PRODUCT_PRICE_CHANGE, ORDER_CANCEL, STOCK_ADJUST...
-    entity_type   VARCHAR(50) NOT NULL,                     -- tên bảng bị tác động
-    entity_id     NVARCHAR(100) NOT NULL,
-    old_values    NVARCHAR(MAX) NULL,                       -- JSON
-    new_values    NVARCHAR(MAX) NULL,                       -- JSON
-    reason        NVARCHAR(500) NULL,
-    ip_address    VARCHAR(45) NULL,
-    created_at    DATETIME2(3) NOT NULL DEFAULT SYSUTCDATETIME(),
-    CONSTRAINT ck_audit_old_json  CHECK (old_values IS NULL OR ISJSON(old_values) = 1),
-    CONSTRAINT ck_audit_new_json  CHECK (new_values IS NULL OR ISJSON(new_values) = 1),
-    CONSTRAINT ck_audit_no_secret CHECK (
-        ISNULL(old_values,N'') NOT LIKE N'%password%' AND ISNULL(new_values,N'') NOT LIKE N'%password%' AND
-        ISNULL(old_values,N'') NOT LIKE N'%token%'    AND ISNULL(new_values,N'') NOT LIKE N'%token%')
-);
-GO
 
 /* ---------------------------------------------------------------------
    8. GIỎ HÀNG (lưu trên server, đồng bộ web <-> mobile)
@@ -568,7 +483,6 @@ CREATE UNIQUE INDEX uq_variants_combo   ON product_variants(product_id, size_id,
 CREATE UNIQUE INDEX uq_address_default  ON customer_addresses(customer_id) WHERE is_default = 1 AND is_deleted = 0;
 CREATE UNIQUE INDEX uq_pay_methods_code ON payment_methods(method_code) WHERE is_deleted = 0;
 CREATE UNIQUE INDEX uq_payments_txn     ON payments(method_id, transaction_code) WHERE is_deleted = 0 AND transaction_code IS NOT NULL;
-CREATE UNIQUE INDEX uq_refunds_txn      ON refunds(method_id, transaction_code)  WHERE is_deleted = 0 AND transaction_code IS NOT NULL;
 CREATE UNIQUE INDEX uq_review_cus_prod  ON product_reviews(customer_id, product_id) WHERE is_deleted = 0;
 CREATE UNIQUE INDEX uq_cart_active      ON carts(customer_id)      WHERE status = 'ACTIVE' AND is_deleted = 0;
 
@@ -577,7 +491,6 @@ CREATE UNIQUE INDEX uq_invtx_import     ON inventory_transactions(purchase_recei
 CREATE UNIQUE INDEX uq_invtx_import_rev ON inventory_transactions(purchase_receipt_id, variant_id) WHERE transaction_type = 'IMPORT_REVERSAL';
 CREATE UNIQUE INDEX uq_invtx_sale       ON inventory_transactions(invoice_id, variant_id)          WHERE transaction_type = 'SALE';
 CREATE UNIQUE INDEX uq_invtx_sale_cxl   ON inventory_transactions(invoice_id, variant_id)          WHERE transaction_type = 'SALE_CANCEL';
-CREATE UNIQUE INDEX uq_invtx_return     ON inventory_transactions(return_id, variant_id)           WHERE transaction_type = 'RETURN_RESTOCK';
 
 CREATE INDEX idx_products_category  ON products(category_id);
 CREATE INDEX idx_products_brand     ON products(brand_id);
@@ -592,11 +505,7 @@ CREATE INDEX idx_invoices_status    ON invoices(order_status);
 CREATE INDEX idx_osh_invoice        ON order_status_history(invoice_id, changed_at);
 CREATE INDEX idx_receipts_supplier  ON purchase_receipts(supplier_id);
 CREATE INDEX idx_payments_invoice   ON payments(invoice_id);
-CREATE INDEX idx_refunds_payment    ON refunds(payment_id);
-CREATE INDEX idx_returns_invoice    ON [returns](invoice_id);
 CREATE INDEX idx_invtx_variant      ON inventory_transactions(variant_id, created_at);
-CREATE INDEX idx_audit_entity       ON audit_logs(entity_type, entity_id);
-CREATE INDEX idx_audit_actor        ON audit_logs(actor_user_id, created_at);
 CREATE INDEX idx_cart_items_variant ON cart_items(variant_id);
 CREATE INDEX idx_banners_display    ON banners(position, platform, is_active, sort_order);
 CREATE INDEX idx_notif_recipient    ON notification_recipients(customer_id, is_read);
@@ -637,22 +546,22 @@ BEGIN
         rn INT PRIMARY KEY, variant_id INT NOT NULL, transaction_type VARCHAR(16) NOT NULL,
         quantity_change INT NOT NULL, stock_before INT NOT NULL, stock_after INT NOT NULL,
         reason NVARCHAR(255) NULL, purchase_receipt_id INT NULL, invoice_id INT NULL,
-        return_id INT NULL, created_by INT NULL);
+        created_by INT NULL);
 
     ;WITH src AS (
         SELECT ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS rn,
                variant_id, transaction_type, quantity_change, reason,
-               purchase_receipt_id, invoice_id, return_id, created_by
+               purchase_receipt_id, invoice_id, created_by
         FROM inserted
     )
     INSERT INTO @calc (rn, variant_id, transaction_type, quantity_change, stock_before, stock_after,
-                       reason, purchase_receipt_id, invoice_id, return_id, created_by)
+                       reason, purchase_receipt_id, invoice_id, created_by)
     SELECT s.rn, s.variant_id, s.transaction_type, s.quantity_change,
            pv.stock_quantity + ISNULL(SUM(s.quantity_change) OVER (PARTITION BY s.variant_id ORDER BY s.rn
                  ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0),
            pv.stock_quantity + SUM(s.quantity_change) OVER (PARTITION BY s.variant_id ORDER BY s.rn
                  ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW),
-           s.reason, s.purchase_receipt_id, s.invoice_id, s.return_id, s.created_by
+           s.reason, s.purchase_receipt_id, s.invoice_id, s.created_by
     FROM src s
     JOIN product_variants pv WITH (UPDLOCK, HOLDLOCK) ON pv.variant_id = s.variant_id;
 
@@ -670,17 +579,10 @@ BEGIN
     BEGIN TRY
         INSERT INTO inventory_transactions
             (variant_id, transaction_type, quantity_change, stock_before, stock_after,
-             reason, purchase_receipt_id, invoice_id, return_id, created_by)
+             reason, purchase_receipt_id, invoice_id, created_by)
         SELECT variant_id, transaction_type, quantity_change, stock_before, stock_after,
-               reason, purchase_receipt_id, invoice_id, return_id, created_by
+               reason, purchase_receipt_id, invoice_id, created_by
         FROM @calc ORDER BY rn;
-
-        -- điều chỉnh kho thủ công cũng đi vào audit_logs
-        INSERT INTO audit_logs (actor_user_id, action_type, entity_type, entity_id, old_values, new_values, reason)
-        SELECT created_by, 'STOCK_ADJUST', 'product_variants', CAST(variant_id AS NVARCHAR(100)),
-               CONCAT(N'{"stock_quantity":', stock_before, N'}'),
-               CONCAT(N'{"stock_quantity":', stock_after,  N'}'), reason
-        FROM @calc WHERE transaction_type IN ('ADJUST_IN','ADJUST_OUT');
 
         -- mở "cổng" cho trigger guard rồi cập nhật tồn kho đúng 1 lần
         EXEC sp_set_session_context @key = N'stock_apply', @value = 1;
@@ -913,16 +815,10 @@ BEGIN
 
     UPDATE v SET stock_deducted = 1 FROM invoices v JOIN @deduct  x ON x.invoice_id = v.invoice_id;
     UPDATE v SET stock_deducted = 0 FROM invoices v JOIN @restock x ON x.invoice_id = v.invoice_id;
-
-    -- hủy đơn -> audit
-    INSERT INTO audit_logs (actor_user_id, action_type, entity_type, entity_id, old_values, new_values, reason)
-    SELECT @uid, 'ORDER_CANCEL', 'invoices', CAST(invoice_id AS NVARCHAR(100)),
-           CONCAT(N'{"order_status":"', old_status, N'"}'), N'{"order_status":"CANCELLED"}', @note
-    FROM @changed WHERE new_status = 'CANCELLED';
 END;
 GO
 
--- 13.5 Lịch sử trạng thái & audit chỉ INSERT
+-- 13.5 Lịch sử trạng thái chỉ INSERT
 CREATE TRIGGER trg_osh_immutable ON order_status_history INSTEAD OF UPDATE, DELETE AS
 BEGIN
     SET NOCOUNT ON;
@@ -930,16 +826,8 @@ BEGIN
     THROW 51037, N'order_status_history chỉ cho INSERT.', 1;
 END;
 GO
-CREATE TRIGGER trg_audit_immutable ON audit_logs INSTEAD OF UPDATE, DELETE AS
-BEGIN
-    SET NOCOUNT ON;
-    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-    THROW 51038, N'audit_logs chỉ cho INSERT, không được sửa/xóa.', 1;
-END;
-GO
-
 /* =====================================================================
-   14. TRIGGER – THANH TOÁN, HOÀN TIỀN, ĐỔI TRẢ
+   14. TRIGGER – THANH TOÁN
    ===================================================================== */
 -- Tổng tiền thu thành công không vượt số phải trả
 CREATE TRIGGER trg_payments_validate ON payments AFTER INSERT, UPDATE AS
@@ -958,123 +846,8 @@ BEGIN
 END;
 GO
 
--- Hoàn tiền: chỉ cho giao dịch đã SUCCESS, tổng hoàn <= số đã thu, khớp đơn với yêu cầu trả hàng
-CREATE TRIGGER trg_refunds_validate ON refunds AFTER INSERT, UPDATE AS
-BEGIN
-    SET NOCOUNT ON;
-    IF EXISTS (SELECT 1 FROM inserted i JOIN payments p ON p.payment_id = i.payment_id WHERE p.status <> 'SUCCESS')
-    BEGIN
-        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-        THROW 51041, N'Chỉ hoàn tiền cho giao dịch thanh toán đã thành công.', 1;
-    END
-    IF EXISTS (SELECT 1 FROM payments p
-               JOIN (SELECT payment_id, SUM(amount) AS refunded FROM refunds
-                     WHERE status IN ('PENDING','SUCCESS') AND is_deleted = 0
-                       AND payment_id IN (SELECT payment_id FROM inserted)
-                     GROUP BY payment_id) r ON r.payment_id = p.payment_id
-               WHERE r.refunded > p.amount)
-    BEGIN
-        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-        THROW 51042, N'Tổng tiền hoàn vượt số tiền đã thanh toán.', 1;
-    END
-    IF EXISTS (SELECT 1 FROM inserted i
-               JOIN payments p ON p.payment_id = i.payment_id
-               JOIN [returns] r ON r.return_id = i.return_id
-               WHERE r.invoice_id <> p.invoice_id OR r.status NOT IN ('APPROVED','RECEIVED'))
-    BEGIN
-        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-        THROW 51043, N'Yêu cầu trả hàng phải ở trạng thái APPROVED/RECEIVED và cùng đơn hàng với giao dịch cần hoàn.', 1;
-    END
-END;
-GO
-
--- Yêu cầu trả hàng: chỉ cho đơn đã giao
-CREATE TRIGGER trg_returns_ai ON [returns] AFTER INSERT AS
-BEGIN
-    SET NOCOUNT ON;
-    IF EXISTS (SELECT 1 FROM inserted i JOIN invoices v ON v.invoice_id = i.invoice_id
-               WHERE v.order_status <> 'DELIVERED' OR v.is_deleted = 1 OR i.status <> 'REQUESTED')
-    BEGIN
-        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-        THROW 51050, N'Chỉ tạo yêu cầu trả hàng (REQUESTED) cho đơn hàng đã DELIVERED.', 1;
-    END
-END;
-GO
-
--- Luồng trạng thái trả hàng + nhập lại kho khi RECEIVED
-CREATE TRIGGER trg_returns_au ON [returns] AFTER UPDATE AS
-BEGIN
-    SET NOCOUNT ON;
-    IF NOT EXISTS (SELECT 1 FROM inserted i JOIN deleted d ON d.return_id = i.return_id WHERE i.status <> d.status) RETURN;
-
-    IF EXISTS (SELECT 1 FROM inserted i JOIN deleted d ON d.return_id = i.return_id
-               WHERE i.status <> d.status
-                 AND NOT EXISTS (SELECT 1 FROM (VALUES
-                        ('REQUESTED','APPROVED'),('REQUESTED','REJECTED'),('REQUESTED','CANCELLED'),
-                        ('APPROVED','RECEIVED'),('APPROVED','CANCELLED')) AS v(from_s, to_s)
-                        WHERE v.from_s = d.status AND v.to_s = i.status))
-    BEGIN
-        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-        THROW 51051, N'Chuyển trạng thái yêu cầu trả hàng không hợp lệ.', 1;
-    END
-    IF EXISTS (SELECT 1 FROM inserted i JOIN deleted d ON d.return_id = i.return_id
-               WHERE i.status <> d.status AND i.status IN ('APPROVED','REJECTED','RECEIVED')
-                 AND (i.processed_by IS NULL OR i.processed_at IS NULL))
-    BEGIN
-        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-        THROW 51052, N'Cần ghi người xử lý (processed_by) và thời điểm xử lý (processed_at).', 1;
-    END
-    IF EXISTS (SELECT 1 FROM inserted i JOIN deleted d ON d.return_id = i.return_id
-               WHERE i.status <> d.status AND i.status = 'APPROVED'
-                 AND NOT EXISTS (SELECT 1 FROM return_items x WHERE x.return_id = i.return_id))
-    BEGIN
-        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-        THROW 51053, N'Yêu cầu trả hàng chưa có sản phẩm nào.', 1;
-    END
-
-    INSERT INTO inventory_transactions (variant_id, transaction_type, quantity_change, reason, return_id, created_by)
-    SELECT ri.variant_id, 'RETURN_RESTOCK', ri.quantity, N'Nhận hàng trả - nhập lại kho', ri.return_id,
-           TRY_CAST(SESSION_CONTEXT(N'user_id') AS INT)
-    FROM return_items ri
-    JOIN inserted i ON i.return_id = ri.return_id
-    JOIN deleted  d ON d.return_id = i.return_id
-    WHERE d.status <> 'RECEIVED' AND i.status = 'RECEIVED' AND ri.item_condition = 'RESALABLE';
-END;
-GO
-
--- Hàng trả: chỉ sửa khi REQUESTED/APPROVED; có trong đơn; tổng trả không vượt số đã mua
-CREATE TRIGGER trg_return_items_aiud ON return_items AFTER INSERT, UPDATE, DELETE AS
-BEGIN
-    SET NOCOUNT ON;
-    IF NOT EXISTS (SELECT 1 FROM inserted) AND NOT EXISTS (SELECT 1 FROM deleted) RETURN;
-
-    IF EXISTS (SELECT 1 FROM [returns] r
-               WHERE r.return_id IN (SELECT return_id FROM inserted UNION SELECT return_id FROM deleted)
-                 AND (r.status NOT IN ('REQUESTED','APPROVED') OR r.is_deleted = 1))
-    BEGIN
-        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-        THROW 51054, N'Chỉ sửa danh sách hàng trả khi yêu cầu ở trạng thái REQUESTED/APPROVED.', 1;
-    END
-
-    IF EXISTS (
-        SELECT 1
-        FROM (SELECT DISTINCT r.invoice_id, ri.variant_id
-              FROM inserted ri JOIN [returns] r ON r.return_id = ri.return_id) k
-        LEFT JOIN invoice_details d ON d.invoice_id = k.invoice_id AND d.variant_id = k.variant_id
-        CROSS APPLY (SELECT ISNULL(SUM(x.quantity), 0) AS q
-                     FROM return_items x JOIN [returns] rr ON rr.return_id = x.return_id
-                     WHERE rr.invoice_id = k.invoice_id AND x.variant_id = k.variant_id
-                       AND rr.status NOT IN ('REJECTED','CANCELLED') AND rr.is_deleted = 0) s
-        WHERE d.invoice_id IS NULL OR s.q > d.quantity)
-    BEGIN
-        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-        THROW 51055, N'Sản phẩm trả không có trong đơn hoặc tổng số lượng trả vượt số lượng đã mua.', 1;
-    END
-END;
-GO
-
 /* =====================================================================
-   15. TRIGGER – ĐÁNH GIÁ & AUDIT TỰ ĐỘNG
+   15. TRIGGER – ĐÁNH GIÁ
    ===================================================================== */
 -- Nếu đánh giá gắn invoice_id: đơn phải của chính khách, đã DELIVERED, và có sản phẩm đó
 CREATE TRIGGER trg_reviews_validate ON product_reviews AFTER INSERT, UPDATE AS
@@ -1089,42 +862,6 @@ BEGIN
         IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
         THROW 51060, N'invoice_id không hợp lệ: đơn phải của khách này, đã giao, và có chứa sản phẩm được đánh giá.', 1;
     END
-END;
-GO
-
--- Audit: đổi giá sản phẩm
-CREATE TRIGGER trg_products_audit ON products AFTER UPDATE AS
-BEGIN
-    SET NOCOUNT ON;
-    IF NOT UPDATE(current_price) RETURN;
-    INSERT INTO audit_logs (actor_user_id, action_type, entity_type, entity_id, old_values, new_values)
-    SELECT TRY_CAST(SESSION_CONTEXT(N'user_id') AS INT), 'PRODUCT_PRICE_CHANGE', 'products',
-           CAST(i.product_id AS NVARCHAR(100)),
-           CONCAT(N'{"current_price":', d.current_price, N'}'),
-           CONCAT(N'{"current_price":', i.current_price, N'}')
-    FROM inserted i JOIN deleted d ON d.product_id = i.product_id
-    WHERE i.current_price <> d.current_price;
-END;
-GO
-
--- Audit: khóa/mở khóa, đổi vai trò (không bao giờ ghi password_hash)
-CREATE TRIGGER trg_users_audit ON users AFTER UPDATE AS
-BEGIN
-    SET NOCOUNT ON;
-    DECLARE @uid INT = TRY_CAST(SESSION_CONTEXT(N'user_id') AS INT);
-
-    INSERT INTO audit_logs (actor_user_id, action_type, entity_type, entity_id, old_values, new_values)
-    SELECT @uid, CASE WHEN i.is_locked = 1 THEN 'USER_LOCK' ELSE 'USER_UNLOCK' END, 'users',
-           CAST(i.user_id AS NVARCHAR(100)),
-           CONCAT(N'{"is_locked":', d.is_locked, N'}'), CONCAT(N'{"is_locked":', i.is_locked, N'}')
-    FROM inserted i JOIN deleted d ON d.user_id = i.user_id
-    WHERE i.is_locked <> d.is_locked;
-
-    INSERT INTO audit_logs (actor_user_id, action_type, entity_type, entity_id, old_values, new_values)
-    SELECT @uid, 'USER_ROLE_CHANGE', 'users', CAST(i.user_id AS NVARCHAR(100)),
-           CONCAT(N'{"role_id":', d.role_id, N'}'), CONCAT(N'{"role_id":', i.role_id, N'}')
-    FROM inserted i JOIN deleted d ON d.user_id = i.user_id
-    WHERE i.role_id <> d.role_id;
 END;
 GO
 
@@ -1194,22 +931,16 @@ GO
 /* =====================================================================
    17. VIEW
    ===================================================================== */
--- Trạng thái thanh toán suy ra từ payments + refunds (không lưu cột -> không lệch)
+-- Trạng thái thanh toán suy ra từ payments (không lưu cột -> không lệch)
 CREATE VIEW dbo.vw_invoice_payment_status AS
 SELECT i.invoice_id, i.amount_payable,
-       ISNULL(p.paid, 0)     AS paid_amount,
-       ISNULL(r.refunded, 0) AS refunded_amount,
-       CASE WHEN ISNULL(r.refunded, 0) > 0 AND ISNULL(r.refunded, 0) >= ISNULL(p.paid, 0) THEN 'REFUNDED'
-            WHEN ISNULL(r.refunded, 0) > 0                                                THEN 'PARTIALLY_REFUNDED'
-            WHEN ISNULL(p.paid, 0) = 0                                                    THEN 'UNPAID'
-            WHEN ISNULL(p.paid, 0) < i.amount_payable                                     THEN 'PARTIALLY_PAID'
+       ISNULL(p.paid, 0) AS paid_amount,
+       CASE WHEN ISNULL(p.paid, 0) = 0                  THEN 'UNPAID'
+            WHEN ISNULL(p.paid, 0) < i.amount_payable   THEN 'PARTIALLY_PAID'
             ELSE 'PAID' END AS payment_status
 FROM invoices i
 LEFT JOIN (SELECT invoice_id, SUM(amount) AS paid
-           FROM payments WHERE status = 'SUCCESS' AND is_deleted = 0 GROUP BY invoice_id) p ON p.invoice_id = i.invoice_id
-LEFT JOIN (SELECT pm.invoice_id, SUM(rf.amount) AS refunded
-           FROM refunds rf JOIN payments pm ON pm.payment_id = rf.payment_id
-           WHERE rf.status = 'SUCCESS' AND rf.is_deleted = 0 GROUP BY pm.invoice_id) r ON r.invoice_id = i.invoice_id;
+           FROM payments WHERE status = 'SUCCESS' AND is_deleted = 0 GROUP BY invoice_id) p ON p.invoice_id = i.invoice_id;
 GO
 
 -- Tình trạng từng dòng giỏ hàng: biến thể xóa / ngừng bán / hết hàng / không đủ hàng

@@ -10,7 +10,6 @@ export interface RevenuePoint {
   period: string;
   orders: number;
   grossRevenue: number;
-  refunded: number;
   netRevenue: number;
 }
 
@@ -67,15 +66,6 @@ export interface EmployeeSales {
   fullName: string;
   orders: number;
   revenue: number;
-}
-
-export interface ReturnRate {
-  productId: number;
-  productName: string;
-  soldQuantity: number;
-  returnedQuantity: number;
-  returnedValue: number;
-  ratePercent: number;
 }
 
 export interface LocationReport {
@@ -160,5 +150,4 @@ export type ReportKey =
   | 'stock'
   | 'inventory-movement'
   | 'top-customers'
-  | 'employees'
-  | 'returns';
+  | 'employees';

@@ -76,22 +76,4 @@ export const paymentController = {
     await paymentService.handleWebhook(Number(paymentId), String(transactionCode), Number(amount));
     res.sendStatus(204);
   },
-
-  // ─── Refunds ─────────────────────────────────────────────────────────────────
-
-  /** POST /refunds – NV/Admin tạo yêu cầu hoàn tiền */
-  async createRefund(req: Request, res: Response) {
-    const { paymentId, amount, reason } = req.body;
-    res.status(201).json(await paymentService.createRefund(req.user!, paymentId, amount, reason));
-  },
-
-  /** PATCH /refunds/:id/complete – NV/Admin xác nhận đã hoàn xong */
-  async completeRefund(req: Request, res: Response) {
-    res.json(await paymentService.completeRefund(req.user!, pid(req), req.body.transactionCode));
-  },
-
-  /** PATCH /refunds/:id/reject – Admin từ chối hoàn tiền */
-  async rejectRefund(req: Request, res: Response) {
-    res.json(await paymentService.rejectRefund(req.user!, pid(req), req.body.reason));
-  },
 };

@@ -2,7 +2,6 @@ export interface RevenuePointRow {
   period: string;
   orders: number;
   grossRevenue: number;
-  refunded: number;
   netRevenue: number;
 }
 
@@ -54,15 +53,6 @@ export interface EmployeeSalesRow {
   fullName: string;
   orders: number;
   revenue: number;
-}
-
-export interface ReturnRateRow {
-  productId: number;
-  productName: string;
-  soldQuantity: number;
-  returnedQuantity: number;
-  returnedValue: number;
-  ratePercent: number;
 }
 
 export interface LocationReportRow {

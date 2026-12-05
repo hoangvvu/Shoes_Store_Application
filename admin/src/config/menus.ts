@@ -34,7 +34,6 @@ export const MENUS: Record<EmployeeRole, MenuItem[]> = {
     { label: 'Đơn hàng', path: '/sales/orders', icon: 'cart' },
     { label: 'Hóa đơn', path: '/sales/invoices', icon: 'card' },
     { label: 'Khách hàng', path: '/sales/customers', icon: 'user' },
-    { label: 'Đổi trả', path: '/sales/returns', icon: 'return' },
     { label: 'Sản phẩm', path: '/sales/products', icon: 'box' },
     { label: 'Đánh giá', path: '/sales/reviews', icon: 'star' },
     { label: 'Báo cáo bán hàng', path: '/sales/reports', icon: 'chart' },

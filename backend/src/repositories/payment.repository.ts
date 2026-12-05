@@ -1,8 +1,8 @@
 import { query, sql, type Executor } from '../config/database';
-import type { PaymentMethodRow, PaymentRow, RefundRow } from '../types/payment.types';
+import type { PaymentMethodRow, PaymentRow } from '../types/payment.types';
 
 /** Giữ re-export để các file cũ import kiểu từ repository vẫn chạy; có thể bỏ sau khi đổi import. */
-export type { PaymentMethodRow, PaymentRow, RefundRow } from '../types/payment.types';
+export type { PaymentMethodRow, PaymentRow } from '../types/payment.types';
 
 // ─── Payment Methods ──────────────────────────────────────────────────────────
 
@@ -213,121 +213,5 @@ export const paymentRepository = {
       exec,
     );
     return r.rowsAffected[0];
-  },
-};
-
-// ─── Refunds ──────────────────────────────────────────────────────────────────
-
-export const refundRepository = {
-  async listByPayment(paymentId: number, exec?: Executor): Promise<RefundRow[]> {
-    const r = await query<RefundRow>(
-      `SELECT refund_id AS refundId, payment_id AS paymentId, amount, reason, status,
-              transaction_code AS transactionCode, completed_at AS processedAt,
-              processed_by AS processedBy, requested_at AS createdAt
-       FROM refunds
-       WHERE payment_id = @paymentId AND is_deleted = 0
-       ORDER BY refund_id`,
-      { paymentId: [sql.Int, paymentId] },
-      exec,
-    );
-    return r.recordset;
-  },
-
-  async listByInvoice(invoiceId: number, exec?: Executor): Promise<RefundRow[]> {
-    const r = await query<RefundRow>(
-      `SELECT r.refund_id AS refundId, r.payment_id AS paymentId, r.amount, r.reason,
-              r.status, r.transaction_code AS transactionCode, r.completed_at AS processedAt,
-              r.processed_by AS processedBy, r.requested_at AS createdAt
-       FROM refunds r
-       JOIN payments p ON p.payment_id = r.payment_id
-       WHERE p.invoice_id = @invoiceId AND r.is_deleted = 0
-       ORDER BY r.refund_id`,
-      { invoiceId: [sql.Int, invoiceId] },
-      exec,
-    );
-    return r.recordset;
-  },
-
-  async findById(refundId: number, exec?: Executor): Promise<RefundRow | null> {
-    const r = await query<RefundRow>(
-      `SELECT refund_id AS refundId, payment_id AS paymentId, amount, reason, status,
-              transaction_code AS transactionCode, completed_at AS processedAt,
-              processed_by AS processedBy, requested_at AS createdAt
-       FROM refunds WHERE refund_id = @refundId AND is_deleted = 0`,
-      { refundId: [sql.Int, refundId] },
-      exec,
-    );
-    return r.recordset[0] ?? null;
-  },
-
-  /** Tổng số tiền đã hoàn (trạng thái SUCCESS) của một giao dịch gốc. */
-  async sumSuccessByPayment(paymentId: number, exec?: Executor): Promise<number> {
-    const r = await query<{ total: number }>(
-      `SELECT ISNULL(SUM(amount), 0) AS total FROM refunds WHERE payment_id = @paymentId AND status = 'SUCCESS' AND is_deleted = 0`,
-      { paymentId: [sql.Int, paymentId] },
-      exec,
-    );
-    return r.recordset[0].total;
-  },
-
-  async create(
-    data: { paymentId: number; amount: number; reason: string },
-    exec?: Executor,
-  ): Promise<number> {
-    const pay = await query<{ methodId: number }>(
-      `SELECT method_id AS methodId FROM payments WHERE payment_id = @id`,
-      { id: [sql.Int, data.paymentId] },
-      exec,
-    );
-    const methodId = pay.recordset[0]?.methodId ?? 1;
-
-    const r = await query<{ refundId: number }>(
-      `INSERT INTO refunds (payment_id, method_id, amount, reason, status)
-       OUTPUT INSERTED.refund_id AS refundId
-       VALUES (@paymentId, @methodId, @amount, @reason, 'PENDING')`,
-      {
-        paymentId: [sql.Int, data.paymentId],
-        methodId: [sql.Int, methodId],
-        amount: [sql.Decimal(18, 2), data.amount],
-        reason: [sql.NVarChar(255), data.reason],
-      },
-      exec,
-    );
-    return r.recordset[0].refundId;
-  },
-
-  async complete(
-    refundId: number,
-    transactionCode: string,
-    processedBy: number,
-    exec?: Executor,
-  ): Promise<void> {
-    await query(
-      `UPDATE refunds
-       SET status = 'SUCCESS', transaction_code = @txCode,
-           completed_at = SYSUTCDATETIME(), processed_by = @processedBy
-       WHERE refund_id = @refundId AND status = 'PENDING' AND is_deleted = 0`,
-      {
-        refundId: [sql.Int, refundId],
-        txCode: [sql.NVarChar(100), transactionCode],
-        processedBy: [sql.Int, processedBy],
-      },
-      exec,
-    );
-  },
-
-  async reject(refundId: number, reason: string, processedBy: number, exec?: Executor): Promise<void> {
-    await query(
-      `UPDATE refunds
-       SET status = 'FAILED', reason = @reason,
-           completed_at = SYSUTCDATETIME(), processed_by = @processedBy
-       WHERE refund_id = @refundId AND status = 'PENDING' AND is_deleted = 0`,
-      {
-        refundId: [sql.Int, refundId],
-        reason: [sql.NVarChar(255), reason],
-        processedBy: [sql.Int, processedBy],
-      },
-      exec,
-    );
   },
 };

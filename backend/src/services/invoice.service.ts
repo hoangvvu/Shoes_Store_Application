@@ -12,8 +12,8 @@ import { searchCache, SEARCH_TTL } from './cache.service';
 const NOT_FOUND = () => AppError.notFound('Không tìm thấy hóa đơn', 'INVOICE_NOT_FOUND');
 
 /**
- * Quản lý hóa đơn (M8): các đơn ĐÃ HOÀN THÀNH + ĐÃ THANH TOÁN, và các đơn ĐÃ HOÀN TIỀN (một phần hoặc toàn bộ,
- * kể cả đơn đã hủy sau khi thu tiền) để không bỏ sót. Đơn đang xử lý / chưa thu đủ tiền vẫn ở màn "Đơn hàng".
+ * Quản lý hóa đơn (M8): các đơn ĐÃ HOÀN THÀNH + ĐÃ THANH TOÁN.
+ * Đơn đang xử lý / chưa thu đủ tiền vẫn ở màn "Đơn hàng".
  */
 export const invoiceService = {
   async list(auth: AuthUser, q: InvoiceListQuery) {
@@ -41,10 +41,6 @@ export const invoiceService = {
   async get(auth: AuthUser, id: number) {
     const order = await orderService.getOrder(auth, id);
     if (!isInvoice(order.orderStatus, order.paymentStatus)) throw NOT_FOUND();
-    if (auth.role !== ROLES.ADMIN) {
-      // Nhân viên bán hàng: thấy số tiền hoàn nhưng không thấy người xử lý hoàn tiền
-      return { ...order, refunds: order.refunds.map((r) => ({ ...r, processedByName: null })) };
-    }
     return order;
   },
 

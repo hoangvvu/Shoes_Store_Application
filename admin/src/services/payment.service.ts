@@ -1,5 +1,5 @@
 import { api } from './api';
-import type { PaymentMethod, Payment, Refund } from '../types/payment';
+import type { PaymentMethod, Payment } from '../types/payment';
 
 export const paymentService = {
   // ─── Payment Methods ───────────────────────────────────────────
@@ -26,8 +26,8 @@ export const paymentService = {
   },
 
   // ─── Payments Actions ──────────────────────────────────────────
-  async getOrderPayments(orderId: number): Promise<{ invoiceId: number; payments: Payment[]; refunds: Refund[] }> {
-    const { data } = await api.get<{ invoiceId: number; payments: Payment[]; refunds: Refund[] }>(`/orders/${orderId}/payment`);
+  async getOrderPayments(orderId: number): Promise<{ invoiceId: number; payments: Payment[] }> {
+    const { data } = await api.get<{ invoiceId: number; payments: Payment[] }>(`/orders/${orderId}/payment`);
     return data;
   },
 
@@ -38,27 +38,6 @@ export const paymentService = {
 
   async reviewProof(paymentId: number, status: 'SUCCESS' | 'FAILED', note: string): Promise<{ paymentId: number; status: string }> {
     const { data } = await api.post<{ paymentId: number; status: string }>(`/payments/${paymentId}/review`, { status, note });
-    return data;
-  },
-
-  // ─── Refunds ───────────────────────────────────────────────────
-  async createRefund(payload: { invoiceId: number; amount: number; reason: string }): Promise<{ refundId: number }> {
-    const { data } = await api.post<{ refundId: number }>('/refunds', payload);
-    return data;
-  },
-
-  async completeRefund(refundId: number, payload?: { transId?: string; note?: string }): Promise<{ refundId: number; status: string }> {
-    const { data } = await api.post<{ refundId: number; status: string }>(`/refunds/${refundId}/complete`, payload ?? {});
-    return data;
-  },
-
-  async rejectRefund(refundId: number, note: string): Promise<{ refundId: number; status: string }> {
-    const { data } = await api.post<{ refundId: number; status: string }>(`/refunds/${refundId}/reject`, { note });
-    return data;
-  },
-
-  async listRefunds(params?: { invoiceId?: number; status?: string }): Promise<Refund[]> {
-    const { data } = await api.get<Refund[]>('/refunds', { params });
     return data;
   },
 };

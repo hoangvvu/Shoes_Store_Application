@@ -93,7 +93,7 @@ export function InvoiceManager(_props: { basePath?: string }) {
         placeholder="Mã hóa đơn, tên khách, SĐT…"
         value={draft.q}
         onChange={(value) => set('q')({ target: { value } } as ChangeEvent<HTMLInputElement>)}
-        summary={s ? <>Tổng của bộ lọc <strong>{formatVnd(s.netTotal)}</strong> ({s.count} hóa đơn)</> : null}
+        summary={s ? <>Tổng của bộ lọc <strong>{formatVnd(s.paidTotal)}</strong> ({s.count} hóa đơn)</> : null}
         advanced={
           <>
             <select className="select" value={draft.type} onChange={set('type')} aria-label="Loại hóa đơn" style={{ width: '100%', height: 36 }}>
@@ -136,7 +136,7 @@ export function InvoiceManager(_props: { basePath?: string }) {
                     <td><strong>#{o.invoiceId}</strong></td>
                     <td>{formatDateTime(o.invoiceDate)}</td>
                     <td className="num">{formatVnd(o.amountPayable)}</td>
-                    <td className="num"><strong>{formatVnd(o.paidAmount - o.refundedAmount)}</strong></td>
+                    <td className="num"><strong>{formatVnd(o.paidAmount)}</strong></td>
                     <td>{o.channel === 'POS' ? 'Tại quầy' : 'Online'}</td>
                     <td>{o.customerName ?? 'Khách lẻ'}</td>
                     <td><PaymentBadge status={o.paymentStatus} /></td>

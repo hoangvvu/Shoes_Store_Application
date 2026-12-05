@@ -16,29 +16,25 @@ import {
   METHOD_DISPLAY,
   PAYMENT_TX_COLOR,
   PAYMENT_TX_LABEL,
-  REFUND_STATUS_COLOR,
-  REFUND_STATUS_LABEL,
 } from '@/constants/payment';
 import { orderService } from '@/services/order.service';
 import { paymentService } from '@/services/payment.service';
 import { useCartStore } from '@/store/useCartStore';
 import { colors, radius, shadows } from '@/theme';
 import type { CreateOrderPayload } from '@/types/order';
-import type { Payment, PaymentMethod, PaymentStatusResult, Refund } from '@/types/payment';
+import type { Payment, PaymentMethod, PaymentStatusResult } from '@/types/payment';
 import { formatDateTime } from '@/utils/datetime';
 import { getErrorMessage } from '@/utils/error';
 import { formatVnd } from '@/utils/format';
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
 
-function StatusPill({ status, type }: { status: string; type: 'payment' | 'refund' }) {
-  const map = type === 'payment' ? PAYMENT_TX_COLOR : REFUND_STATUS_COLOR;
-  const labelMap = type === 'payment' ? PAYMENT_TX_LABEL : REFUND_STATUS_LABEL;
-  const color = (map as Record<string, { bg: string; fg: string }>)[status] ?? { bg: '#eee', fg: '#333' };
+function StatusPill({ status }: { status: string }) {
+  const color = (PAYMENT_TX_COLOR as Record<string, { bg: string; fg: string }>)[status] ?? { bg: '#eee', fg: '#333' };
   return (
     <View style={[styles.pill, { backgroundColor: color.bg }]}>
       <Text style={[styles.pillText, { color: color.fg }]}>
-        {(labelMap as Record<string, string>)[status] ?? status}
+        {(PAYMENT_TX_LABEL as Record<string, string>)[status] ?? status}
       </Text>
     </View>
   );
@@ -214,7 +210,7 @@ function PaymentCard({ payment, onRetry }: { payment: Payment; onRetry: () => vo
           <Text style={styles.cardTitle}>{payment.methodName}</Text>
           <Text style={styles.cardSub}>{METHOD_DISPLAY[payment.methodCode] ?? payment.methodCode}</Text>
         </View>
-        <StatusPill status={payment.status} type="payment" />
+        <StatusPill status={payment.status} />
       </View>
 
       <View style={[styles.row, { marginTop: 8 }]}>
@@ -265,35 +261,6 @@ function PaymentCard({ payment, onRetry }: { payment: Payment; onRetry: () => vo
           <Ionicons name="time-outline" size={14} color="#B26A00" />
           <Text style={styles.pendingText}>Đang chờ xác nhận thanh toán.</Text>
         </View>
-      )}
-    </View>
-  );
-}
-
-function RefundCard({ refund }: { refund: Refund }) {
-  return (
-    <View style={[styles.card, styles.refundCard]}>
-      <View style={styles.cardHeader}>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.cardTitle}>Hoàn tiền #{refund.refundId}</Text>
-        </View>
-        <StatusPill status={refund.status} type="refund" />
-      </View>
-      <View style={[styles.row, { marginTop: 8 }]}>
-        <Text style={styles.muted}>Số tiền hoàn</Text>
-        <Text style={[styles.amount, { color: '#168A4F' }]}>{formatVnd(refund.amount)}</Text>
-      </View>
-      <Text style={styles.muted} numberOfLines={3}>Lý do: {refund.reason}</Text>
-      {!!refund.transactionCode && (
-        <View style={styles.row}>
-          <Text style={styles.muted}>Mã hoàn</Text>
-          <Text style={styles.bold}>{refund.transactionCode}</Text>
-        </View>
-      )}
-      {!!refund.processedAt && (
-        <Text style={[styles.muted, { fontSize: 12 }]}>
-          Xử lý: {formatDateTime(refund.processedAt)}
-        </Text>
       )}
     </View>
   );
@@ -494,6 +461,21 @@ export default function PaymentDetailScreen() {
     );
   }
 
+  // "Tiếp tục mua sắm": đóng toàn bộ các màn hình phía trên (thanh toán, checkout...)
+  // để quay về đúng màn hình tabs đã có sẵn trong stack, giữ nguyên vị trí cuộn trang chủ.
+  // Không dùng replace vì nó dựng lại trang chủ từ đầu và mất vị trí cuộn.
+  function handleGoHome() {
+    try {
+      if (router.canDismiss()) {
+        router.dismissAll();
+      }
+    } catch {
+      // bỏ qua, dùng navigate bên dưới
+    }
+    // Đảm bảo đang ở tab Trang chủ (navigate không reset tab đã mount nên giữ vị trí cuộn)
+    router.navigate('/(tabs)');
+  }
+
   // ─── Render ────────────────────────────────────────────────────────────────
 
   if (isDraft) {
@@ -566,7 +548,7 @@ export default function PaymentDetailScreen() {
           orderId={orderId}
           payment={successPayment}
           onGoOrder={() => router.replace(`/orders/${orderId}`)}
-          onGoHome={() => router.replace('/(tabs)')}
+          onGoHome={handleGoHome}
         />
       ) : pendingPayment ? (
         pendingPayment.methodCode === 'CASH' || pendingPayment.methodCode === 'COD' ? (
@@ -644,16 +626,6 @@ export default function PaymentDetailScreen() {
           <Ionicons name="wallet-outline" size={32} color={colors.textMuted} />
           <Text style={styles.emptyText}>Chưa có giao dịch thanh toán nào</Text>
         </View>
-      )}
-
-      {/* Refunds List */}
-      {data.refunds.length > 0 && (
-        <>
-          <Text style={styles.sectionTitle}>Hoàn tiền</Text>
-          {data.refunds.map((r) => (
-            <RefundCard key={r.refundId} refund={r} />
-          ))}
-        </>
       )}
 
       {/* Back button */}
@@ -997,7 +969,6 @@ const styles = StyleSheet.create({
     padding: 14,
     gap: 6,
   },
-  refundCard: { borderColor: '#A0D8B3', backgroundColor: '#F4FBF7' },
   cardHeader: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
   cardTitle: { fontSize: 16, fontWeight: '700', color: colors.text },
   cardSub: { fontSize: 12, color: colors.textMuted, marginTop: 2 },

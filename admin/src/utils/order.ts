@@ -2,8 +2,6 @@ export const PAYMENT_STATUS_LABEL: Record<string, string> = {
   UNPAID: 'Chưa thanh toán',
   PARTIALLY_PAID: 'Thanh toán một phần',
   PAID: 'Đã thanh toán',
-  PARTIALLY_REFUNDED: 'Hoàn tiền một phần',
-  REFUNDED: 'Đã hoàn tiền',
 };
 
 export const PAYMENT_TX_LABEL: Record<string, string> = { PENDING: 'Chờ thu', SUCCESS: 'Thành công', FAILED: 'Thất bại' };
@@ -31,12 +29,8 @@ export function openPrintWindow(html: string): void {
   setTimeout(() => w.print(), 300);
 }
 
-export const REFUND_STATUS_LABEL: Record<string, string> = { PENDING: 'Chờ hoàn', SUCCESS: 'Đã hoàn', FAILED: 'Hoàn thất bại' };
-
 export const INVOICE_TYPE_OPTIONS = [
   { value: '', label: 'Tất cả hóa đơn' },
   { value: 'COMPLETED', label: 'Hoàn thành' },
-  { value: 'PARTIALLY_REFUNDED', label: 'Hoàn tiền một phần' },
-  { value: 'REFUNDED', label: 'Đã hoàn tiền' },
 ];
 

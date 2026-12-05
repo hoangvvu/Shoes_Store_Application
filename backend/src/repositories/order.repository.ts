@@ -20,7 +20,7 @@ const ORDER_COLS = `
   i.customer_id AS customerId, COALESCE(${CUSTOMER_NAME}, i.receiver_name) AS customerName, ${EMPLOYEE_NAME} AS employeeName,
   i.total_amount AS totalAmount, i.discount_amount AS discountAmount, i.amount_payable AS amountPayable,
   ISNULL(ps.payment_status, 'UNPAID') AS paymentStatus,
-  ISNULL(ps.paid_amount, 0) AS paidAmount, ISNULL(ps.refunded_amount, 0) AS refundedAmount`;
+  ISNULL(ps.paid_amount, 0) AS paidAmount`;
 
 const ORDER_FROM = `
   FROM invoices i
@@ -251,7 +251,7 @@ export const orderRepository = {
       qId: [sql.Int, qNum],
       inv: [sql.VarChar(20), f.invoice ?? null],
     };
-    // Hóa đơn = (đã giao + đã thanh toán đủ) HOẶC đã có hoàn tiền. Hoàn thành và hoàn tiền là hai trạng thái tách biệt.
+    // Hóa đơn = đã giao + đã thanh toán đủ.
     const PAY = `ISNULL(ps.payment_status, 'UNPAID')`;
     const where = `i.is_deleted = 0
       AND (@status IS NULL OR i.order_status = @status)
@@ -262,12 +262,10 @@ export const orderRepository = {
       AND (@toUtc IS NULL OR i.invoice_date < @toUtc)
       AND (@pattern IS NULL OR i.invoice_id = @qId OR ${unaccent(CUSTOMER_NAME)} LIKE @pattern ESCAPE '\\' OR ${unaccent('i.receiver_name')} LIKE @pattern ESCAPE '\\' OR ${unaccent('c.phone')} LIKE @pattern ESCAPE '\\')
       AND (@inv IS NULL
-           OR (@inv IN ('ANY', 'COMPLETED') AND i.order_status = 'DELIVERED' AND ${PAY} = 'PAID')
-           OR (@inv IN ('ANY', 'PARTIALLY_REFUNDED') AND ${PAY} = 'PARTIALLY_REFUNDED')
-           OR (@inv IN ('ANY', 'REFUNDED') AND ${PAY} = 'REFUNDED'))`;
+           OR (@inv IN ('ANY', 'COMPLETED') AND i.order_status = 'DELIVERED' AND ${PAY} = 'PAID'))`;
 
-    const count = await query<{ total: number; paid: number; refunded: number }>(
-      `SELECT COUNT(*) AS total, ISNULL(SUM(ps.paid_amount), 0) AS paid, ISNULL(SUM(ps.refunded_amount), 0) AS refunded
+    const count = await query<{ total: number; paid: number }>(
+      `SELECT COUNT(*) AS total, ISNULL(SUM(ps.paid_amount), 0) AS paid
        ${ORDER_FROM} WHERE ${where}`,
       params,
       exec,
@@ -280,13 +278,11 @@ export const orderRepository = {
     );
     const c = count.recordset[0];
     const out: { rows: OrderListRow[]; total: number; summary?: InvoiceSummary } = {
-      rows: rows.recordset.map((r) => ({ ...r, paidAmount: Number(r.paidAmount), refundedAmount: Number(r.refundedAmount) })),
+      rows: rows.recordset.map((r) => ({ ...r, paidAmount: Number(r.paidAmount) })),
       total: c.total,
     };
     if (f.invoice) {
-      const paidTotal = Number(c.paid);
-      const refundedTotal = Number(c.refunded);
-      out.summary = { count: c.total, paidTotal, refundedTotal, netTotal: paidTotal - refundedTotal };
+      out.summary = { count: c.total, paidTotal: Number(c.paid) };
     }
     return out;
   },

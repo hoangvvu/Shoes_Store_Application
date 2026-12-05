@@ -71,3 +71,17 @@ export const validateEmail = (v: string) =>
 export const validateSupplierPhone = (v: string) =>
   !v.trim() || /^\d{10,11}$/.test(v.trim()) ? '' : 'Số điện thoại nhà cung cấp phải gồm 10–11 chữ số';
 
+/** Tên đăng nhập tài khoản khách: 4–50 ký tự, chỉ chữ cái, số, `_` hoặc `-`. Trả '' nếu hợp lệ. */
+export function validateUsername(v: string): string {
+  const s = v.trim();
+  if (!s) return 'Vui lòng nhập tên đăng nhập';
+  if (s.length < 4 || s.length > 50) return 'Tên đăng nhập phải từ 4 đến 50 ký tự';
+  if (!/^[A-Za-z0-9_-]+$/.test(s)) return 'Tên đăng nhập chỉ gồm chữ cái, số, dấu _ hoặc -, không khoảng trắng';
+  return '';
+}
+
+/** Nhập lại mật khẩu phải khớp. Trả '' nếu hợp lệ. */
+export function validateConfirmPassword(confirm: string, password: string): string {
+  if (!confirm) return 'Vui lòng nhập lại mật khẩu';
+  return confirm === password ? '' : 'Mật khẩu nhập lại không khớp';
+}

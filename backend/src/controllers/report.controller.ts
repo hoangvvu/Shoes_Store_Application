@@ -74,12 +74,6 @@ export const reportController = {
     );
   },
 
-  async returns(req: Request, res: Response) {
-    await sendExcelOrJson(req, res, 'returns', () =>
-      reportService.getReturns(req.query as unknown as DateRangeQuery),
-    );
-  },
-
   async locations(req: Request, res: Response) {
     await sendExcelOrJson(req, res, 'locations', () =>
       reportService.getLocationReport(req.query as unknown as LocationReportQuery),

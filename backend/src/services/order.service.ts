@@ -251,11 +251,10 @@ export const orderService = {
     if (auth.role === ROLES.CUSTOMER && order.customerId !== auth.customerId) throw NOT_FOUND();
     if (auth.role !== ROLES.CUSTOMER && !isStaff(auth)) throw AppError.forbidden();
 
-    const [items, history, payments, refunds] = await Promise.all([
+    const [items, history, payments] = await Promise.all([
       orderRepository.listLines(invoiceId),
       orderRepository.listHistory(invoiceId),
       orderPaymentRepository.listByInvoice(invoiceId),
-      orderPaymentRepository.listRefundsByInvoice(invoiceId),
     ]);
     const isCustomer = auth.role === ROLES.CUSTOMER;
     return {
@@ -265,7 +264,6 @@ export const orderService = {
       items,
       history,
       payments,
-      refunds: isCustomer ? [] : refunds, // lý do/người xử lý hoàn tiền chỉ dành cho nhân viên
       canCancel: isCustomer ? order.orderStatus === 'PENDING' : CANCELLABLE.includes(order.orderStatus),
       canEdit: !isCustomer && order.orderStatus === 'PENDING',
     };
@@ -276,7 +274,7 @@ export const orderService = {
     const customer = auth.role === ROLES.CUSTOMER;
     if (!customer && !reason?.trim()) throw AppError.badRequest('Bắt buộc nhập lý do hủy đơn', 'REASON_REQUIRED');
 
-    const { paidAmount, shouldRestoreCart, customerId: cancelledCustomerId } = await withTransaction(async (tx) => {
+    const { shouldRestoreCart, customerId: cancelledCustomerId } = await withTransaction(async (tx) => {
       await setActor(tx, auth.userId);
       const row = await orderRepository.lock(invoiceId, tx);
       if (!row || (customer && row.customerId !== auth.customerId)) throw NOT_FOUND();
@@ -286,7 +284,7 @@ export const orderService = {
       }
       if (!CANCELLABLE.includes(row.orderStatus)) throw stateError(row.orderStatus, 'hủy');
 
-      // sp: UPDATE + lịch sử + hoàn kho (nếu stock_deducted = 1) + audit ORDER_CANCEL do trigger
+      // sp: UPDATE + lịch sử + hoàn kho (nếu stock_deducted = 1)
       await orderRepository.changeStatus(
         { invoiceId, newStatus: 'CANCELLED', userId: auth.userId, note: reason?.trim() || 'Khách tự hủy đơn' },
         tx,
@@ -317,7 +315,7 @@ export const orderService = {
 
       // Khôi phục giỏ hàng nếu: khách tự hủy, đơn ONLINE, chưa có thanh toán thành công
       const shouldRestore = customer && row.channel === 'ONLINE' && paid === 0 && !!row.customerId;
-      return { paidAmount: paid, shouldRestoreCart: shouldRestore, customerId: row.customerId };
+      return { shouldRestoreCart: shouldRestore, customerId: row.customerId };
     });
 
     // Khôi phục giỏ CHECKED_OUT → ACTIVE (ngoài transaction chính để không làm nặng lock)
@@ -328,8 +326,7 @@ export const orderService = {
       }
     }
 
-    // Đã thu tiền: việc tạo yêu cầu hoàn tiền thuộc M9, ở đây chỉ báo để giao diện nhắc nhân viên.
-    return { ...(await this.getOrder(auth, invoiceId)), refundRequired: paidAmount > 0, paidAmount };
+    return this.getOrder(auth, invoiceId);
   },
 
   /* ===================== NHÂN VIÊN / ADMIN ===================== */
@@ -454,7 +451,7 @@ export const orderService = {
       const payable = total - discountAmount;
       const paid = await orderRepository.paidAmount(id, tx);
       if (paid > payable) {
-        throw AppError.conflict('Đơn đã thanh toán nhiều hơn tổng mới, cần hoàn tiền trước khi sửa', 'PAID_EXCEEDS_TOTAL');
+        throw AppError.conflict('Đơn đã thanh toán nhiều hơn tổng mới, không thể sửa', 'PAID_EXCEEDS_TOTAL');
       }
       await orderPaymentRepository.updatePendingAmount(id, payable - paid, tx);
     });

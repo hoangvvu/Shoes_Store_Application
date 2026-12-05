@@ -19,15 +19,3 @@ export interface PaymentRow {
   paidAt: Date | null;
   createdAt: Date;
 }
-
-export interface RefundRow {
-  refundId: number;
-  paymentId: number;
-  amount: number;
-  reason: string;
-  status: 'PENDING' | 'SUCCESS' | 'REJECTED';
-  transactionCode: string | null;
-  processedAt: Date | null;
-  processedBy: number | null;
-  createdAt: Date;
-}

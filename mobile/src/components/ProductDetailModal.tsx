@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -64,6 +64,12 @@ export function ProductDetailModal({ productId, visible, onClose }: Props) {
 
   const isFavorite = productId ? favoriteIds.includes(productId) : false;
 
+  // Giữ onClose ổn định để effect tải dữ liệu không chạy lại khi trang chủ re-render
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
   useEffect(() => {
     if (!visible || !productId) {
       setProduct(null);
@@ -95,7 +101,7 @@ export function ProductDetailModal({ productId, visible, onClose }: Props) {
       .catch((err) => {
         if (!isMounted) return;
         Alert.alert('Lỗi tải sản phẩm', getErrorMessage(err));
-        onClose();
+        onCloseRef.current();
       })
       .finally(() => {
         if (isMounted) setLoading(false);
@@ -104,7 +110,7 @@ export function ProductDetailModal({ productId, visible, onClose }: Props) {
     return () => {
       isMounted = false;
     };
-  }, [visible, productId, onClose]);
+  }, [visible, productId]);
 
   // Extract unique sizes and colors
   const { sizes, colorsList } = useMemo(() => {

@@ -23,6 +23,7 @@ interface ReceiptFilters {
   to: string;
   supplierId: string;
   status: 'ALL' | 'ACTIVE' | 'DELETED';
+  keyword: string;
 }
 
 const EMPTY_RECEIPT_FILTERS: ReceiptFilters = {
@@ -30,10 +31,16 @@ const EMPTY_RECEIPT_FILTERS: ReceiptFilters = {
   to: DEFAULT_RANGE.to,
   supplierId: '',
   status: 'ALL',
+  keyword: '',
 };
 
 /** Tách cột "Tổng tiền" (căn phải) khỏi cột "Nhà cung cấp" (căn trái) bên cạnh. */
-const AMOUNT_CELL = { paddingRight: 90 } as const;
+const AMOUNT_CELL = {
+  paddingRight: 24,
+  whiteSpace: 'nowrap',
+  overflow: 'visible',
+  textOverflow: 'clip',
+} as const;
 const AFTER_AMOUNT_CELL = { paddingLeft: 24 } as const;
 
 type SetFn = (k: keyof ReceiptFilters) => (e: { target: { value: string } }) => void;
@@ -99,7 +106,15 @@ export function ReceiptManager({ canDelete = true }: Props) {
     }
   }
 
-  const items: ReceiptListItem[] = data?.items ?? [];
+  // Tìm kiếm theo mã phiếu / nhà cung cấp / người lập (lọc trên dữ liệu đã tải của trang hiện tại).
+  const kw = applied.keyword.trim().toLowerCase().replace(/^#/, '');
+  const items: ReceiptListItem[] = (data?.items ?? []).filter(
+    (r) =>
+      !kw ||
+      String(r.receiptId).includes(kw) ||
+      (r.supplierName ?? '').toLowerCase().includes(kw) ||
+      (r.employeeName ?? '').toLowerCase().includes(kw),
+  );
   const activeTotalAmount = items.filter((r) => !r.isDeleted).reduce((s, r) => s + r.totalAmount, 0);
   const activeTotalQty = items.filter((r) => !r.isDeleted).reduce((s, r) => s + (r.totalQuantity || 0), 0);
 
@@ -110,6 +125,9 @@ export function ReceiptManager({ canDelete = true }: Props) {
       </div>
 
       <FilterPanel
+        placeholder="Tìm theo mã phiếu, nhà cung cấp, người lập…"
+        value={draft.keyword}
+        onChange={(v) => setField('keyword')({ target: { value: v } })}
         onSearch={handleSearch}
         onClear={clearFilters}
         summary={
@@ -152,8 +170,8 @@ export function ReceiptManager({ canDelete = true }: Props) {
             <table className="table md-table md-table--fixed">
               <colgroup>
                 {/* Mã phiếu | Thời gian nhập | Tổng tiền | Nhà cung cấp | Người lập | Trạng thái | SL nhập */}
-                <col style={{ width: '8%' }} /><col style={{ width: '15%' }} /><col style={{ width: '15%' }} />
-                <col style={{ width: '22%' }} /><col style={{ width: '15%' }} /><col style={{ width: '13%' }} />
+                <col style={{ width: '7%' }} /><col style={{ width: '14%' }} /><col style={{ width: '18%' }} />
+                <col style={{ width: '22%' }} /><col style={{ width: '14%' }} /><col style={{ width: '13%' }} />
                 <col style={{ width: '12%' }} />
               </colgroup>
               <thead>

@@ -10,7 +10,6 @@ import type {
   OrdersReport,
   ProductMatrixRow,
   ReportKey,
-  ReturnRate,
   RevenuePoint,
   StockReport,
   TopCustomer,
@@ -46,10 +45,6 @@ export const reportService = {
   },
   async employees(r: DateRange): Promise<EmployeeSales[]> {
     const { data } = await api.get<EmployeeSales[]>('/reports/employees', { params: r });
-    return data;
-  },
-  async returns(r: DateRange): Promise<ReturnRate[]> {
-    const { data } = await api.get<ReturnRate[]>('/reports/returns', { params: r });
     return data;
   },
   async locations(r: DateRange & { limit?: number }): Promise<LocationReport[]> {

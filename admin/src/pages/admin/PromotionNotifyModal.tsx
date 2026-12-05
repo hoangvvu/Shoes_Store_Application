@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { customerService } from '../../services/customer.service';
 import { promotionService } from '../../services/promotion.service';
 import type { Promotion, PromotionProduct } from '../../types/promotion';
@@ -16,7 +16,11 @@ interface CustomerOption {
   customerId: number;
   name: string;
   phone: string | null;
+  hasAccount: boolean;
 }
+
+/** Số khách tải mỗi lần (giống kiểu phân trang của trang Khách hàng). */
+const CUSTOMER_PAGE_SIZE = 20;
 
 const TYPE_LABEL: Record<string, string> = { PRODUCT: 'Theo sản phẩm', INVOICE: 'Bậc hóa đơn', VOUCHER: 'Mã voucher' };
 
@@ -54,8 +58,13 @@ export default function PromotionNotifyModal({ defaultPromotionId, onClose, onSe
   const [search, setSearch] = useState('');
   const [results, setResults] = useState<CustomerOption[]>([]);
   const [customerError, setCustomerError] = useState('');
+  const [listPage, setListPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalCustomers, setTotalCustomers] = useState(0);
+  const [loadingList, setLoadingList] = useState(false);
   const [selected, setSelected] = useState<Map<number, CustomerOption>>(new Map());
   const [sending, setSending] = useState(false);
+  const requestSeq = useRef(0); // bỏ qua kết quả của request cũ khi gõ tìm kiếm nhanh
 
   const promo = promotions.find((p) => p.promotionId === promotionId);
 
@@ -86,32 +95,59 @@ export default function PromotionNotifyModal({ defaultPromotionId, onClose, onSe
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [promotionId, promotions]);
 
-  // Tìm khách hàng (debounce 300ms) — dùng đúng customerService.list(filters, page, size) của trang Khách hàng
+  /** Tải 1 trang khách hàng (giống CustomerManager). append=true → nối thêm vào danh sách hiện có. */
+  async function loadCustomers(pageNum: number, append: boolean) {
+    const seq = ++requestSeq.current;
+    setLoadingList(true);
+    try {
+      const res = await customerService.list({ ...EMPTY_FILTERS, q: search.trim() }, pageNum, CUSTOMER_PAGE_SIZE);
+      if (seq !== requestSeq.current) return;
+      const mapped: CustomerOption[] = res.items.map((c) => ({
+        customerId: c.customerId,
+        name: c.fullName,
+        phone: c.phone,
+        hasAccount: !!c.hasAccount,
+      }));
+      setCustomerError('');
+      setResults((prev) => (append ? [...prev, ...mapped.filter((m) => !prev.some((p) => p.customerId === m.customerId))] : mapped));
+      setListPage(res.page ?? pageNum);
+      setTotalPages(res.totalPages ?? 1);
+      setTotalCustomers(res.total ?? mapped.length);
+    } catch (err) {
+      if (seq !== requestSeq.current) return;
+      if (!append) setResults([]);
+      setCustomerError(getErrorMessage(err));
+    } finally {
+      if (seq === requestSeq.current) setLoadingList(false);
+    }
+  }
+
+  // Tìm khách hàng (debounce 300ms) — luôn bắt đầu lại từ trang 1
   useEffect(() => {
     if (targetType !== 'SELECTED') return;
-    const t = setTimeout(async () => {
-      try {
-        const res = await customerService.list({ ...EMPTY_FILTERS, q: search.trim() }, 1, 20);
-        setCustomerError('');
-        // Chỉ khách có tài khoản mới nhận được thông báo trong app
-        setResults(
-          res.items
-            .filter((c) => c.hasAccount)
-            .map((c) => ({ customerId: c.customerId, name: c.fullName, phone: c.phone })),
-        );
-      } catch (err) {
-        setResults([]);
-        setCustomerError(getErrorMessage(err));
-      }
-    }, 300);
+    const t = setTimeout(() => void loadCustomers(1, false), 300);
     return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search, targetType]);
 
-  const toggle = (c: CustomerOption) =>
+  const toggle = (c: CustomerOption) => {
+    if (!c.hasAccount) return; // khách tại quầy không có app → không nhận được thông báo
     setSelected((prev) => {
       const next = new Map(prev);
       if (next.has(c.customerId)) next.delete(c.customerId);
       else next.set(c.customerId, c);
+      return next;
+    });
+  };
+
+  const selectableResults = results.filter((c) => c.hasAccount);
+  const allShownSelected = selectableResults.length > 0 && selectableResults.every((c) => selected.has(c.customerId));
+
+  const toggleAllShown = () =>
+    setSelected((prev) => {
+      const next = new Map(prev);
+      if (allShownSelected) selectableResults.forEach((c) => next.delete(c.customerId));
+      else selectableResults.forEach((c) => next.set(c.customerId, c));
       return next;
     });
 
@@ -142,13 +178,17 @@ export default function PromotionNotifyModal({ defaultPromotionId, onClose, onSe
 
   return (
     <div className="modal-overlay">
-      <div className="modal" style={{ maxWidth: '620px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+      {/* Khung modal giới hạn 90% chiều cao màn hình: tiêu đề & nút gửi luôn hiện, phần giữa cuộn được */}
+      <div
+        className="modal"
+        style={{ maxWidth: '620px', width: '100%', maxHeight: '90vh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexShrink: 0 }}>
           <h2 className="modal__title" style={{ margin: 0 }}>Gửi thông báo khuyến mãi</h2>
           <button type="button" onClick={onClose} style={{ background: 'none', border: 0, fontSize: '18px', cursor: 'pointer', color: '#8a93a7' }}>✕</button>
         </div>
 
-        <div className="form">
+        <div className="form" style={{ flex: 1, minHeight: 0, overflowY: 'auto', paddingRight: '6px' }}>
           <div className="field">
             <label>Chương trình khuyến mãi:</label>
             <select
@@ -200,23 +240,74 @@ export default function PromotionNotifyModal({ defaultPromotionId, onClose, onSe
 
           {targetType === 'SELECTED' && (
             <div className="field">
-              <label>Khách hàng ({selected.size} đã chọn):</label>
-              <input type="text" placeholder="Tên, SĐT hoặc email…" value={search} onChange={(e) => setSearch(e.target.value)} />
-              <div style={{ maxHeight: '180px', overflowY: 'auto', border: '1px solid #e3e8f2', borderRadius: '8px', marginTop: '8px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <label style={{ margin: 0 }}>Khách hàng ({selected.size} đã chọn):</label>
+                {selectableResults.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={toggleAllShown}
+                    style={{ background: 'none', border: 0, color: '#3b5bdb', cursor: 'pointer', fontSize: '13px' }}
+                  >
+                    {allShownSelected ? 'Bỏ chọn danh sách đang hiện' : 'Chọn tất cả đang hiện'}
+                  </button>
+                )}
+              </div>
+              <input
+                type="text"
+                placeholder="Tên, SĐT hoặc email…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                style={{ marginTop: '6px' }}
+              />
+              <div style={{ maxHeight: '200px', overflowY: 'auto', border: '1px solid #e3e8f2', borderRadius: '8px', marginTop: '8px' }}>
                 {customerError ? (
                   <div style={{ padding: '12px', color: '#c92a2a', fontSize: '13px' }}>{customerError}</div>
                 ) : results.length === 0 ? (
-                  <div style={{ padding: '12px', color: '#8a93a7', fontSize: '13px' }}>Không có khách hàng (có tài khoản) phù hợp</div>
+                  <div style={{ padding: '12px', color: '#8a93a7', fontSize: '13px' }}>
+                    {loadingList ? 'Đang tải…' : 'Không có khách hàng phù hợp'}
+                  </div>
                 ) : (
-                  results.map((c) => (
-                    <label key={c.customerId} style={{ display: 'flex', gap: '8px', alignItems: 'center', padding: '8px 12px', borderBottom: '1px solid #f0f2f8', cursor: 'pointer' }}>
-                      <input type="checkbox" checked={selected.has(c.customerId)} onChange={() => toggle(c)} />
-                      <span style={{ flex: 1 }}>{c.name}</span>
-                      <span style={{ color: '#8a93a7', fontSize: '12.5px' }}>{c.phone ?? ''}</span>
-                    </label>
-                  ))
+                  <>
+                    {results.map((c) => (
+                      <label
+                        key={c.customerId}
+                        style={{
+                          display: 'flex', gap: '8px', alignItems: 'center', padding: '8px 12px',
+                          borderBottom: '1px solid #f0f2f8',
+                          cursor: c.hasAccount ? 'pointer' : 'not-allowed',
+                          opacity: c.hasAccount ? 1 : 0.55,
+                        }}
+                        title={c.hasAccount ? undefined : 'Khách tại quầy chưa có tài khoản app nên không nhận được thông báo'}
+                      >
+                        <input
+                          type="checkbox"
+                          disabled={!c.hasAccount}
+                          checked={selected.has(c.customerId)}
+                          onChange={() => toggle(c)}
+                        />
+                        <span style={{ flex: 1 }}>{c.name}</span>
+                        {!c.hasAccount && <span style={{ color: '#8a93a7', fontSize: '12px' }}>Tại quầy</span>}
+                        <span style={{ color: '#8a93a7', fontSize: '12.5px' }}>{c.phone ?? ''}</span>
+                      </label>
+                    ))}
+                    {listPage < totalPages && (
+                      <button
+                        type="button"
+                        disabled={loadingList}
+                        onClick={() => void loadCustomers(listPage + 1, true)}
+                        style={{ width: '100%', padding: '10px', background: '#f7f8fc', border: 0, cursor: 'pointer', color: '#3b5bdb', fontSize: '13px' }}
+                      >
+                        {loadingList ? 'Đang tải…' : 'Tải thêm khách hàng'}
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
+              {!customerError && results.length > 0 && (
+                <small style={{ color: '#8a93a7' }}>
+                  Đang hiện {results.length}/{totalCustomers} khách. Khách “Tại quầy” chưa có tài khoản nên không thể nhận thông báo trong app.
+                </small>
+              )}
             </div>
           )}
 
@@ -235,15 +326,20 @@ export default function PromotionNotifyModal({ defaultPromotionId, onClose, onSe
 
           <div className="field">
             <label>Nội dung ngắn:</label>
-            <textarea rows={3} value={content} onChange={(e) => { setContent(e.target.value); setEdited(true); }} />
+            <textarea
+              rows={3}
+              value={content}
+              style={{ width: '100%', resize: 'vertical', boxSizing: 'border-box' }}
+              onChange={(e) => { setContent(e.target.value); setEdited(true); }}
+            />
           </div>
+        </div>
 
-          <div className="form__actions">
-            <button type="button" className="btn btn--ghost" onClick={onClose}>Hủy</button>
-            <button type="button" className="btn btn--primary" disabled={!canSend} onClick={handleSend}>
-              {sending ? 'Đang gửi...' : 'Lưu & Gửi thông báo'}
-            </button>
-          </div>
+        <div className="form__actions" style={{ flexShrink: 0, marginTop: '12px', paddingTop: '12px', borderTop: '1px solid #f0f2f8' }}>
+          <button type="button" className="btn btn--ghost" onClick={onClose}>Hủy</button>
+          <button type="button" className="btn btn--primary" disabled={!canSend} onClick={handleSend}>
+            {sending ? 'Đang gửi...' : 'Lưu & Gửi thông báo'}
+          </button>
         </div>
       </div>
     </div>

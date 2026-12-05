@@ -174,22 +174,4 @@ export const receiptRepository = {
       exec,
     );
   },
-
-  async recordCancelAudit(
-    receiptId: number,
-    userId: number,
-    reason: string,
-    exec?: Executor,
-  ): Promise<void> {
-    await query(
-      `INSERT INTO audit_logs (actor_user_id, action_type, entity_type, entity_id, old_values, new_values, reason)
-       VALUES (@uid, 'RECEIPT_CANCEL', 'purchase_receipts', @id, '{\"is_deleted\":0}', '{\"is_deleted\":1}', @reason)`,
-      {
-        uid: [sql.Int, userId],
-        id: [sql.NVarChar(100), String(receiptId)],
-        reason: [sql.NVarChar(500), reason],
-      },
-      exec,
-    );
-  },
 };

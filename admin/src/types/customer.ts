@@ -68,3 +68,14 @@ export interface CustomerFormValues {
   dateOfBirth?: string | null;
   email?: string | null;
 }
+
+/** Thông tin đăng nhập khi tạo tài khoản cho khách. */
+export interface AccountValues {
+  username: string;
+  password: string;
+}
+
+/** Thêm khách mới: `account` không bắt buộc — có thì tạo luôn tài khoản cho khách. */
+export interface CustomerCreateValues extends CustomerFormValues {
+  account?: AccountValues;
+}

@@ -1,5 +1,4 @@
 export type PaymentStatus = 'PENDING' | 'SUCCESS' | 'FAILED';
-export type RefundStatus = 'PENDING' | 'COMPLETED' | 'REJECTED';
 
 export interface PaymentMethod {
   methodId: number;
@@ -22,15 +21,4 @@ export interface Payment {
   reviewedBy: number | null;
   reviewedAt: string | null;
   reviewNote: string | null;
-}
-
-export interface Refund {
-  refundId: number;
-  invoiceId: number;
-  amount: number;
-  reason: string;
-  status: RefundStatus;
-  createdAt: string;
-  completedAt: string | null;
-  completedBy: number | null;
 }

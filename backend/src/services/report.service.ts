@@ -51,10 +51,6 @@ export const reportService = {
     return reportRepository.getEmployeeSales(q.from, q.to);
   },
 
-  async getReturns(q: DateRangeQuery) {
-    return reportRepository.getReturns(q.from, q.to);
-  },
-
   async getLocationReport(q: LocationReportQuery) {
     return reportRepository.getLocationReport(q.from, q.to, q.limit);
   },
@@ -95,9 +91,7 @@ export const reportService = {
         sheet.columns = [
           { header: 'Kỳ / Thời gian', key: 'period', width: 16 },
           { header: 'Số đơn đã giao', key: 'orders', width: 16 },
-          { header: 'Doanh thu gộp (VND)', key: 'grossRevenue', width: 22 },
-          { header: 'Hoàn tiền (VND)', key: 'refunded', width: 18 },
-          { header: 'Doanh thu thuần (VND)', key: 'netRevenue', width: 22 },
+          { header: 'Doanh thu (VND)', key: 'grossRevenue', width: 22 },
         ];
         data.forEach((r) => sheet.addRow(r));
         break;
@@ -194,21 +188,6 @@ export const reportService = {
           { header: 'Họ và tên', key: 'fullName', width: 25 },
           { header: 'Số đơn đã giao', key: 'orders', width: 16 },
           { header: 'Doanh thu (VNĐ)', key: 'revenue', width: 22 },
-        ];
-        data.forEach((r) => sheet.addRow(r));
-        break;
-      }
-
-      case 'returns': {
-        const data = await this.getReturns({ from, to });
-        const sheet = workbook.addWorksheet('Tỷ lệ trả hàng');
-        sheet.columns = [
-          { header: 'Mã SP', key: 'productId', width: 10 },
-          { header: 'Tên sản phẩm', key: 'productName', width: 35 },
-          { header: 'Số lượng bán', key: 'soldQuantity', width: 14 },
-          { header: 'Số lượng trả', key: 'returnedQuantity', width: 14 },
-          { header: 'Giá trị trả (VNĐ)', key: 'returnedValue', width: 20 },
-          { header: 'Tỷ lệ trả (%)', key: 'ratePercent', width: 14 },
         ];
         data.forEach((r) => sheet.addRow(r));
         break;

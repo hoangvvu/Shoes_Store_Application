@@ -1,9 +1,11 @@
 import { type FormEvent, useState } from 'react';
 import { customerService } from '../../services/customer.service';
 import type { CustomerListItem } from '../../types/customer';
+import { EMPTY_ACCOUNT, validateAccount, type AccountDraft } from '../../utils/account';
 import { getErrorMessage } from '../../utils/error';
 import { GENDER_OPTIONS, todayYmd, validateCustomerBirthDate, validateEmail, type Gender } from '../../utils/person';
 import { Modal } from '../common/Modal';
+import { AccountFields } from './AccountFields';
 
 interface Props {
   /** Không truyền = thêm khách tại quầy; có truyền = sửa. */
@@ -19,6 +21,9 @@ export function CustomerFormModal({ customer, onClose, onSaved }: Props) {
   const [gender, setGender] = useState<'' | Gender>(customer?.gender ?? '');
   const [dob, setDob] = useState(customer?.dateOfBirth ? customer.dateOfBirth.slice(0, 10) : '');
   const [email, setEmail] = useState(customer?.email ?? '');
+  // Chỉ dùng khi thêm mới: tùy chọn tạo luôn tài khoản cho khách (không bắt buộc)
+  const [createAccount, setCreateAccount] = useState(false);
+  const [account, setAccount] = useState<AccountDraft>(EMPTY_ACCOUNT);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -36,6 +41,10 @@ export function CustomerFormModal({ customer, onClose, onSaved }: Props) {
     if (!email.trim()) return setError('Vui lòng nhập email');
     const msg = validateCustomerBirthDate(dob) || validateEmail(email);
     if (msg) return setError(msg);
+    if (!customer && createAccount) {
+      const accMsg = validateAccount(account);
+      if (accMsg) return setError(accMsg);
+    }
 
     setSaving(true);
     try {
@@ -49,7 +58,12 @@ export function CustomerFormModal({ customer, onClose, onSaved }: Props) {
         email: email.trim(),
       };
       if (customer) await customerService.update(customer.customerId, values);
-      else await customerService.create(values);
+      else {
+        await customerService.create({
+          ...values,
+          ...(createAccount ? { account: { username: account.username.trim(), password: account.password } } : {}),
+        });
+      }
       onSaved();
     } catch (err) {
       setError(getErrorMessage(err));
@@ -92,7 +106,21 @@ export function CustomerFormModal({ customer, onClose, onSaved }: Props) {
           <span>Email *</span>
           <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="ten@example.com" maxLength={100} />
         </label>
-        <p className="muted">Vui lòng nhập đầy đủ tất cả thông tin (*).{!customer && ' Khách mua trực tiếp không cần tài khoản đăng nhập.'}</p>
+        {!customer && (
+          <>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={createAccount}
+                onChange={(e) => setCreateAccount(e.target.checked)}
+                style={{ width: 'auto', margin: 0 }}
+              />
+              <span>Tạo tài khoản đăng nhập cho khách này <span className="muted">(không bắt buộc)</span></span>
+            </label>
+            {createAccount && <AccountFields value={account} onChange={setAccount} autoFocus />}
+          </>
+        )}
+        <p className="muted">Vui lòng nhập đầy đủ tất cả thông tin (*).{!customer && !createAccount && ' Khách mua trực tiếp không cần tài khoản đăng nhập.'}</p>
         {error && <p className="form-error" role="alert">{error}</p>}
         <div className="form__actions">
           <button type="button" className="btn btn--ghost" onClick={onClose}>Hủy</button>

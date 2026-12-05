@@ -11,11 +11,13 @@ interface Props {
   rev: number;
   canDelete: boolean;
   onEdit: (c: CustomerDetail) => void;
+  /** Mở modal tạo tài khoản (chỉ hiện với khách chưa có tài khoản). */
+  onCreateAccount: (c: CustomerDetail) => void;
   onDelete: (id: number, name: string) => void;
 }
 
 /** Nội dung cột "Chi tiết" của khách hàng (thay cho trang chi tiết cũ). */
-export function CustomerDetailPanel({ customerId, rev, canDelete, onEdit, onDelete }: Props) {
+export function CustomerDetailPanel({ customerId, rev, canDelete, onEdit, onCreateAccount, onDelete }: Props) {
   const { data, loading, error } = useAsync(() => customerService.get(customerId), [customerId, rev]);
 
   if (loading && !data) return <p className="muted md-body">Đang tải…</p>;
@@ -34,6 +36,7 @@ export function CustomerDetailPanel({ customerId, rev, canDelete, onEdit, onDele
 
       <div className="md-actions">
         <button className="btn btn--primary" onClick={() => onEdit(data)}>Sửa thông tin</button>
+        {!data.hasAccount && <button className="btn btn--ghost" onClick={() => onCreateAccount(data)}>Tạo tài khoản</button>}
         {canDelete && <button className="btn btn--danger" onClick={() => onDelete(data.customerId, data.fullName)}>Xóa mềm</button>}
       </div>
 

@@ -54,40 +54,7 @@ export const bankWebhookSchema = z.object({
   resultCode: z.coerce.number().int(),     // 0 = thành công
 });
 
-// ─── Refunds ─────────────────────────────────────────────────────────────────
-
-export const createRefundSchema = z.object({
-  paymentId: z.coerce.number({ invalid_type_error: 'Mã giao dịch không hợp lệ' }).int().positive(),
-  amount: z
-    .coerce
-    .number({ invalid_type_error: 'Số tiền không hợp lệ' })
-    .positive('Số tiền hoàn phải lớn hơn 0'),
-  reason: z
-    .string({ required_error: 'Vui lòng nhập lý do hoàn tiền' })
-    .trim()
-    .min(1, 'Vui lòng nhập lý do hoàn tiền')
-    .max(500, 'Lý do tối đa 500 ký tự'),
-});
-
-export const completeRefundSchema = z.object({
-  transactionCode: z
-    .string({ required_error: 'Vui lòng nhập mã giao dịch hoàn tiền' })
-    .trim()
-    .min(1, 'Vui lòng nhập mã giao dịch')
-    .max(100, 'Mã giao dịch tối đa 100 ký tự'),
-});
-
-export const rejectRefundSchema = z.object({
-  reason: z
-    .string({ required_error: 'Vui lòng nhập lý do từ chối' })
-    .trim()
-    .min(1, 'Vui lòng nhập lý do từ chối')
-    .max(500, 'Lý do tối đa 500 ký tự'),
-});
-
 export type CreateMethodInput    = z.infer<typeof createMethodSchema>;
 export type ReviewProofInput     = z.infer<typeof reviewProofSchema>;
 export type MomoWebhookInput     = z.infer<typeof momoWebhookSchema>;
 export type BankWebhookInput     = z.infer<typeof bankWebhookSchema>;
-export type CreateRefundInput    = z.infer<typeof createRefundSchema>;
-export type CompleteRefundInput  = z.infer<typeof completeRefundSchema>;

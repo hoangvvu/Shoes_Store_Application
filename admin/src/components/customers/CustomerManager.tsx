@@ -11,6 +11,7 @@ import { genderText } from '../../utils/person';
 import { useAsync } from '../../utils/useAsync';
 import { FilterPanel } from '../common/FilterPanel';
 import { DetailColumn, PagerNumbers } from '../common/MasterDetail';
+import { CreateAccountModal } from './CreateAccountModal';
 import { CustomerDetailPanel } from './CustomerDetailPanel';
 import { CustomerFormModal } from './CustomerFormModal';
 
@@ -34,6 +35,7 @@ export function CustomerManager({ canDelete }: Props) {
   const [rev, setRev] = useState(0); // tăng lên để panel chi tiết tải lại
   const [clearing, setClearing] = useState(false);
   const [modal, setModal] = useState<{ customer?: CustomerDetail } | null>(null);
+  const [accountFor, setAccountFor] = useState<CustomerDetail | null>(null);
 
   const { data, loading, error, reload } = useAsync(() => customerService.list(applied, page, SIZE), [applied, page]);
 
@@ -144,6 +146,7 @@ export function CustomerManager({ canDelete }: Props) {
               rev={rev}
               canDelete={canDelete}
               onEdit={(c) => setModal({ customer: c })}
+              onCreateAccount={setAccountFor}
               onDelete={remove}
             />
           )}
@@ -159,6 +162,18 @@ export function CustomerManager({ canDelete }: Props) {
             setModal(null);
             setRev((r) => r + 1);
             void reload();
+          }}
+        />
+      )}
+
+      {accountFor && (
+        <CreateAccountModal
+          customer={accountFor}
+          onClose={() => setAccountFor(null)}
+          onSaved={() => {
+            setAccountFor(null);
+            setRev((r) => r + 1); // tải lại panel chi tiết -> badge "Có tài khoản"
+            void reload(); // tải lại bảng danh sách
           }}
         />
       )}
