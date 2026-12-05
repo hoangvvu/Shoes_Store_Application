@@ -91,22 +91,6 @@ function renderDiscountBadge(
   );
 }
 
-function computePreviewSalePrice(
-  price: number,
-  discountType: DiscountType,
-  percent: number,
-  fixedAmount: number,
-  maxDiscount: number | '',
-): number {
-  if (price <= 0) return 0;
-  if (discountType === 'FIXED') {
-    return Math.max(0, price - Math.min(price, Math.round(fixedAmount || 0)));
-  }
-  const raw = Math.round((price * (percent || 0)) / 100);
-  const capped = maxDiscount !== '' && Number(maxDiscount) > 0 ? Math.min(raw, Math.round(Number(maxDiscount))) : raw;
-  return Math.max(0, price - Math.min(price, capped));
-}
-
 export default function AdminPromotionsPage() {
   const [promotions, setPromotions] = useState<Promotion[]>([]);
   const [loading, setLoading] = useState(false);
@@ -269,38 +253,16 @@ export default function AdminPromotionsPage() {
     appliedFilters.maxDiscount !== '' ||
     appliedFilters.sortBy !== 'newest';
 
-  // Modal Thêm/Sửa CTKM
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingPromo, setEditingPromo] = useState<Promotion | null>(null);
-  const [formData, setFormData] = useState<PromotionFormParams>({
-    promotionName: '',
-    promoType: 'PRODUCT',
-    startDate: new Date().toISOString().slice(0, 10),
-    endDate: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
-    isActive: true,
-  });
-
-  // Modal Chi tiết & Cấu hình (Sản phẩm / Bậc HĐ / Voucher)
-  const [selectedPromoId, setSelectedPromoId] = useState<number | null>(null);
-  const [detailData, setDetailData] = useState<PromotionDetailResponse | null>(null);
-  const [detailLoading, setDetailLoading] = useState(false);
-
-  // Dành cho tab PRODUCT: Danh sách tất cả sản phẩm để chọn
-  const [allProducts, setAllProducts] = useState<ProductListItem[]>([]);
-  const [selectedProductId, setSelectedProductId] = useState<number | ''>('');
-  const [productDiscount, setProductDiscount] = useState<number>(10);
-
-  // Dành cho tab INVOICE: Thêm bậc
-  const [tierMinAmount, setTierMinAmount] = useState<number>(500000);
-  const [tierDiscount, setTierDiscount] = useState<number>(5);
-
-  // Dành cho tab VOUCHER: Thêm mã đơn lẻ & Sinh hàng loạt
-  const [singleVoucherCode, setSingleVoucherCode] = useState('');
-  const [singleVoucherPct, setSingleVoucherPct] = useState(10);
-  const [singleVoucherLimit, setSingleVoucherLimit] = useState<number | ''>(100);
-
+  // Modal sinh voucher hàng loạt và modal gửi thông báo
   const [isBatchModalOpen, setIsBatchModalOpen] = useState(false);
   const [isNotifyOpen, setIsNotifyOpen] = useState(false);
+  type BatchVoucherParams = {
+    count: number;
+    discountPercent: number;
+    usageLimit: number | null;
+    prefix: string;
+    codeLength: number;
+  };
   const [batchParams, setBatchParams] = useState<BatchVoucherParams>({
     count: 20,
     discountPercent: 10,
@@ -668,6 +630,49 @@ export default function AdminPromotionsPage() {
       await reloadDetail(detailData.promotion.promotionId);
     } catch (err: any) {
       alert(err.response?.data?.message || 'Tạo voucher thất bại');
+    }
+  };
+
+  const handleGenerateBatch = async () => {
+    if (!detailData) {
+      alert('Vui lòng chọn chương trình khuyến mãi trước khi sinh voucher.');
+      return;
+    }
+
+    const count = Math.floor(Number(batchParams.count));
+    const discountPercent = Number(batchParams.discountPercent);
+    if (!Number.isInteger(count) || count < 1 || count > 500) {
+      alert('Số lượng voucher phải từ 1 đến 500.');
+      return;
+    }
+    if (!Number.isFinite(discountPercent) || discountPercent < 1 || discountPercent > 100) {
+      alert('Phần trăm giảm phải từ 1% đến 100%.');
+      return;
+    }
+    if (batchParams.usageLimit !== null && batchParams.usageLimit < 1) {
+      alert('Lượt dùng tối đa phải lớn hơn 0.');
+      return;
+    }
+
+    try {
+      const createdCodes: string[] = [];
+      // Gọi endpoint tạo voucher hiện có theo từng mã để không phụ thuộc API batch chưa được định nghĩa.
+      for (let i = 0; i < count; i += 1) {
+        const result = await promotionService.createVoucher(detailData.promotion.promotionId, {
+          codeLength: batchParams.codeLength,
+          discountType: 'PERCENT',
+          discountPercent,
+          discountAmount: null,
+          maxDiscountAmount: null,
+          usageLimit: batchParams.usageLimit,
+        });
+        createdCodes.push(result.voucherCode);
+      }
+
+      setGeneratedBatchCodes(createdCodes);
+      await reloadDetail(detailData.promotion.promotionId);
+    } catch (err: any) {
+      alert(err.response?.data?.message || err.message || 'Sinh voucher hàng loạt thất bại.');
     }
   };
 
