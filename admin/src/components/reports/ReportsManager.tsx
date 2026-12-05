@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { reportService } from '../../services/report.service';
+import { useAuthStore } from '../../store/useAuthStore';
 import type { EmployeeRole } from '../../types/auth';
 import type {
   CustomerMatrixRow,
@@ -11,313 +12,33 @@ import type {
   ProductMatrixRow,
   ReportKey,
 } from '../../types/report';
-import { formatNumber, formatVnd, formatVndShort, thisMonth, ymd } from '../../utils/format';
+import { formatNumber, formatVnd, thisMonth, ymd } from '../../utils/format';
 import { useAsync } from '../../utils/useAsync';
 import { PageHeader } from '../common/PageHeader';
 import { SearchBar } from '../common/SearchBar';
 import { LoadState, StatCard, Tabs, Thumb } from '../common/Widgets';
-import { Pagination } from '../tables/Pagination';
-
-const QUARTER_COLORS = ['#2563eb', '#10b981', '#f59e0b', '#8b5cf6'] as const;
-const YEAR_COLORS = ['#64748b', '#0ea5e9', '#2563eb'] as const;
-
-/** Hook phân trang cho bảng thống kê — mặc định 12 dòng/trang (đảm bảo hiển thị tối thiểu Top 10+) */
-function useClientPagination<T>(items: T[], defaultPageSize = 12) {
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(defaultPageSize);
-
-  useEffect(() => {
-    setPage(1);
-  }, [items]);
-
-  const total = items.length;
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
-  const safePage = Math.min(Math.max(1, page), totalPages);
-
-  const paginatedItems = useMemo(() => {
-    const start = (safePage - 1) * pageSize;
-    return items.slice(start, start + pageSize);
-  }, [items, safePage, pageSize]);
-
-  const paginationControl = total > 0 ? (
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 12, flexWrap: 'wrap', gap: 10 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <span className="muted small">Hiển thị:</span>
-        <select
-          className="select small"
-          value={pageSize}
-          onChange={(e) => {
-            setPageSize(Number(e.target.value));
-            setPage(1);
-          }}
-          style={{ width: 'auto', padding: '3px 8px', fontSize: 12.5 }}
-        >
-          <option value="10">Top 10 / trang</option>
-          <option value="12">12 / trang</option>
-          <option value="20">20 / trang</option>
-          <option value="50">50 / trang</option>
-        </select>
-        <span className="muted small">
-          ({(safePage - 1) * pageSize + 1} – {Math.min(safePage * pageSize, total)} / {total})
-        </span>
-      </div>
-      {total > pageSize && (
-        <Pagination page={safePage} totalPages={totalPages} total={total} onChange={setPage} />
-      )}
-    </div>
-  ) : null;
-
-  return {
-    page: safePage,
-    pageSize,
-    paginatedItems,
-    paginationControl,
-  };
-}
-
-/** Biểu đồ cột ghép đứng cho Tab 1: Tổng thu chi lợi nhuận */
-function FinancialGroupedColumnChart({ data }: { data: FinancialMatrixReport }) {
-  const columns = Array.isArray(data.columns) && data.columns.length > 0
-    ? data.columns
-    : ['Quý 1 (Q1)', 'Quý 2 (Q2)', 'Quý 3 (Q3)', 'Quý 4 (Q4)'];
-
-  const getVals = (label: string) => {
-    const row = data.rows.find((r) => r.label === label);
-    if (!row) return columns.map(() => 0);
-    if (Array.isArray(row.values) && row.values.length === columns.length) return row.values;
-    return [row.q1 ?? 0, row.q2 ?? 0, row.q3 ?? 0, row.q4 ?? 0].slice(0, columns.length);
-  };
-
-  const revVals = getVals('Tổng thu');
-  const expVals = getVals('Tổng chi');
-  const profVals = getVals('Lợi nhuận');
-
-  const maxAbs = Math.max(
-    1,
-    ...revVals.map((v) => Math.abs(v)),
-    ...expVals.map((v) => Math.abs(v)),
-    ...profVals.map((v) => Math.abs(v)),
-  );
-
-  const totalRev = data.rows.find((r) => r.label === 'Tổng thu')?.total ?? 0;
-  const totalExp = data.rows.find((r) => r.label === 'Tổng chi')?.total ?? 0;
-  const totalProf = data.rows.find((r) => r.label === 'Lợi nhuận')?.total ?? 0;
-  const marginPct = totalRev > 0 ? ((totalProf / totalRev) * 100).toFixed(1) : '0.0';
-
-  const barMaxPx = 152;
-  const ticks = [maxAbs, maxAbs * 0.75, maxAbs * 0.5, maxAbs * 0.25, 0];
-
-  return (
-    <div className="report-panel report-panel--chart">
-      <h4 className="report-panel__title">Biểu đồ cột Thu – Chi – Lợi nhuận</h4>
-      <p className="report-panel__sub">
-        Kỳ: <strong>{data.periodTitle}</strong> • Biên lợi nhuận: <strong>{marginPct}%</strong>
-      </p>
-
-      <div className="chart-legend">
-        <span className="chart-legend__item">
-          <span className="chart-legend__dot" style={{ background: '#2563eb' }} /> Tổng thu
-        </span>
-        <span className="chart-legend__item">
-          <span className="chart-legend__dot" style={{ background: '#f59e0b' }} /> Tổng chi
-        </span>
-        <span className="chart-legend__item">
-          <span className="chart-legend__dot" style={{ background: '#10b981' }} /> Lợi nhuận (+)
-        </span>
-        {profVals.some((v) => v < 0) && (
-          <span className="chart-legend__item">
-            <span className="chart-legend__dot" style={{ background: '#ef4444' }} /> Thâm hụt (-)
-          </span>
-        )}
-      </div>
-
-      <div className="vchart-wrap">
-        <div className="vchart-yaxis">
-          {ticks.map((t, i) => (
-            <span key={i}>{formatVndShort(t)}</span>
-          ))}
-        </div>
-
-        <div className="vchart-plot">
-          <div className="vchart-grid">
-            {ticks.map((_, i) => (
-              <div key={i} className="vchart-grid__line" />
-            ))}
-          </div>
-
-          <div className="vchart-cols" style={{ gap: 14 }}>
-            {columns.map((col, idx) => {
-              const rev = revVals[idx] ?? 0;
-              const exp = expVals[idx] ?? 0;
-              const prof = profVals[idx] ?? 0;
-              const revH = Math.max(4, (Math.abs(rev) / maxAbs) * barMaxPx);
-              const expH = Math.max(4, (Math.abs(exp) / maxAbs) * barMaxPx);
-              const profH = Math.max(4, (Math.abs(prof) / maxAbs) * barMaxPx);
-
-              return (
-                <div key={col} className="vchart-col" style={{ flex: '1 0 66px' }}>
-                  <div style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 186 }}>
-                    <div
-                      title={`${col} — Tổng thu: ${formatVnd(rev)}`}
-                      style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3 }}
-                    >
-                      <span style={{ fontSize: 9, color: '#2563eb', fontWeight: 700 }}>{formatVndShort(rev)}</span>
-                      <div style={{ width: 15, height: revH, background: '#2563eb', borderRadius: '4px 4px 0 0' }} />
-                    </div>
-                    <div
-                      title={`${col} — Tổng chi: ${formatVnd(exp)}`}
-                      style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3 }}
-                    >
-                      <span style={{ fontSize: 9, color: '#d97706', fontWeight: 700 }}>{formatVndShort(exp)}</span>
-                      <div style={{ width: 15, height: expH, background: '#f59e0b', borderRadius: '4px 4px 0 0' }} />
-                    </div>
-                    <div
-                      title={`${col} — Lợi nhuận: ${formatVnd(prof)}`}
-                      style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3 }}
-                    >
-                      <span style={{ fontSize: 9, color: prof >= 0 ? '#059669' : '#dc2626', fontWeight: 700 }}>
-                        {formatVndShort(prof)}
-                      </span>
-                      <div
-                        style={{
-                          width: 15,
-                          height: profH,
-                          background: prof >= 0 ? '#10b981' : '#ef4444',
-                          borderRadius: '4px 4px 0 0',
-                        }}
-                      />
-                    </div>
-                  </div>
-                  <span className="vchart-col__label">{col}</span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-
-      <div style={{ marginTop: 12, padding: '10px 12px', background: '#fff', borderRadius: 8, border: '1px solid #e2e8f0' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, gap: 8, flexWrap: 'wrap' }}>
-          <span style={{ color: '#2563eb', fontWeight: 700 }}>Thu: {formatVndShort(totalRev)}</span>
-          <span style={{ color: '#d97706', fontWeight: 700 }}>Chi: {formatVndShort(totalExp)}</span>
-          <span style={{ color: totalProf >= 0 ? '#059669' : '#dc2626', fontWeight: 700 }}>
-            Lợi nhuận: {formatVndShort(totalProf)}
-          </span>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-interface VerticalColumnItem {
-  id: string | number;
-  label: string;
-  extra?: string;
-  segments: { label: string; value: number; color: string }[];
-  total: number;
-}
-
-/** Biểu đồ cột đứng (đơn hoặc phân tầng) cho Top 10 Sản phẩm, Nhân viên, Khách hàng, Địa điểm */
-function VerticalColumnChart({
-  title,
-  subtitle,
-  legend,
-  items,
-}: {
-  title: string;
-  subtitle: string;
-  legend: { label: string; color: string }[];
-  items: VerticalColumnItem[];
-}) {
-  const top10 = items.slice(0, 10);
-  const maxVal = Math.max(1, ...top10.map((i) => i.total));
-  const barMaxPx = 152;
-  const ticks = [maxVal, maxVal * 0.75, maxVal * 0.5, maxVal * 0.25, 0];
-
-  return (
-    <div className="report-panel report-panel--chart">
-      <h4 className="report-panel__title">{title}</h4>
-      <p className="report-panel__sub">{subtitle}</p>
-
-      {legend.length > 0 && (
-        <div className="chart-legend">
-          {legend.map((l) => (
-            <span key={l.label} className="chart-legend__item">
-              <span className="chart-legend__dot" style={{ background: l.color }} />
-              {l.label}
-            </span>
-          ))}
-        </div>
-      )}
-
-      <div className="vchart-wrap">
-        <div className="vchart-yaxis">
-          {ticks.map((t, i) => (
-            <span key={i}>{formatVndShort(t)}</span>
-          ))}
-        </div>
-
-        <div className="vchart-plot">
-          <div className="vchart-grid">
-            {ticks.map((_, i) => (
-              <div key={i} className="vchart-grid__line" />
-            ))}
-          </div>
-
-          <div className="vchart-cols">
-            {top10.map((item, idx) => {
-              const totalH = Math.max(4, (item.total / maxVal) * barMaxPx);
-              const tip = `${item.label}${item.extra ? ` (${item.extra})` : ''} — Tổng: ${formatVnd(item.total)}${
-                item.segments.length > 1
-                  ? ` | ${item.segments.map((s) => `${s.label}: ${formatVndShort(s.value)}`).join(', ')}`
-                  : ''
-              }`;
-
-              return (
-                <div key={item.id} className="vchart-col" title={tip}>
-                  <span className="vchart-col__val">{formatVndShort(item.total)}</span>
-                  <div className="vchart-col__stack" style={{ height: totalH }}>
-                    {item.segments.map((seg) => {
-                      const pct = item.total > 0 ? (seg.value / item.total) * 100 : 0;
-                      if (pct <= 0) return null;
-                      return (
-                        <div
-                          key={seg.label}
-                          className="vchart-col__seg"
-                          style={{ height: `${pct}%`, background: seg.color }}
-                        />
-                      );
-                    })}
-                  </div>
-                  <span className="vchart-col__label">#{idx + 1}</span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-
-      {/* Bảng chú giải tên đầy đủ ứng với từng cột #1 -> #10 */}
-      <div className="vchart-keylist">
-        {top10.map((item, idx) => (
-          <div key={item.id} className="vchart-keyitem" title={`${item.label}: ${formatVnd(item.total)}`}>
-            <span className="vchart-keyitem__name">
-              <strong>#{idx + 1}</strong> {item.label}
-              {item.extra ? <span style={{ color: '#64748b' }}> ({item.extra})</span> : null}
-            </span>
-            <span className="vchart-keyitem__val">{formatVndShort(item.total)}</span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
+import {
+  CustomerYearsChart,
+  EmployeeQuarterChart,
+  FinancialComboChart,
+  LocationCharts,
+  ProductQuarterChart,
+} from './ReportCharts';
 
 interface Props {
   role: EmployeeRole;
 }
 
+const PRINT_TITLES: Record<string, string> = {
+  'financial-matrix': 'BÁO CÁO TỔNG HỢP THU – CHI – LỢI NHUẬN',
+  'product-matrix': 'BÁO CÁO THỐNG KÊ DOANH THU THEO SẢN PHẨM',
+  'employee-matrix': 'BÁO CÁO THỐNG KÊ DOANH SỐ THEO NHÂN VIÊN',
+  'customer-matrix': 'BÁO CÁO THỐNG KÊ CHI TIÊU THEO KHÁCH HÀNG',
+  locations: 'BÁO CÁO THỐNG KÊ DOANH THU THEO ĐỊA ĐIỂM',
+};
+
 export function ReportsManager({ role }: Props) {
+  const user = useAuthStore((s) => s.user);
   const now = new Date();
   const currentYear = now.getFullYear();
   const currentMonth = now.getMonth() + 1;
@@ -326,7 +47,12 @@ export function ReportsManager({ role }: Props) {
   const threeYearStart = `${currentYear - 2}-01-01`;
   const todayStr = ymd(now);
 
-  // Thứ tự & tên tab đúng yêu cầu: Tổng thu chi lợi nhuận -> Sản phẩm -> Nhân viên -> Khách hàng -> Địa điểm
+  const canPrintOrExport = role === 'ADMIN';
+
+  // Phân quyền thực tế:
+  // - ADMIN: Toàn bộ 5 bảng thống kê + In PDF / Xuất Excel
+  // - SALES: Chỉ xem báo cáo Sản phẩm (để tư vấn bán hàng), KHÔNG xem tài chính/nhân sự/tệp KH và KHÔNG xuất file
+  // - WAREHOUSE: Không truy cập báo cáo doanh thu (đã có trang Tồn kho, Thẻ kho, Kiểm kê riêng)
   const availableTabs: { key: ReportKey; label: string }[] =
     role === 'ADMIN'
       ? [
@@ -336,18 +62,14 @@ export function ReportsManager({ role }: Props) {
           { key: 'customer-matrix', label: 'Khách hàng' },
           { key: 'locations', label: 'Địa điểm' },
         ]
-      : role === 'WAREHOUSE'
+      : role === 'SALES'
         ? [{ key: 'product-matrix', label: 'Sản phẩm' }]
-        : [
-            { key: 'product-matrix', label: 'Sản phẩm' },
-            { key: 'customer-matrix', label: 'Khách hàng' },
-            { key: 'locations', label: 'Địa điểm' },
-          ];
+        : [];
 
-  const [tab, setTab] = useState<ReportKey>(availableTabs[0]?.key ?? 'financial-matrix');
+  const [tab, setTab] = useState<ReportKey>(availableTabs[0]?.key ?? 'product-matrix');
   const [exporting, setExporting] = useState(false);
 
-  // Bộ lọc cho Tab 1: Tổng thu chi lợi nhuận (ngày a -> ngày b, tháng, quý, năm)
+  // Bộ lọc cho Tab 1: Tổng thu chi lợi nhuận
   const [finMode, setFinMode] = useState<FinancialFilterMode>('year');
   const [finYear, setFinYear] = useState<number>(currentYear);
   const [finQuarter, setFinQuarter] = useState<number>(currentQuarter);
@@ -357,7 +79,7 @@ export function ReportsManager({ role }: Props) {
 
   // Bộ lọc chung cho Sản phẩm, Nhân viên, Khách hàng
   const [selectedYear, setSelectedYear] = useState<number>(currentYear);
-  const [selectedQuarter, setSelectedQuarter] = useState<number>(0); // 0 = Cả 4 quý, 1..4 = Q1..Q4
+  const [selectedQuarter, setSelectedQuarter] = useState<number>(0);
   const [searchText, setSearchText] = useState('');
 
   // Bộ lọc cho Tab 5: Địa điểm
@@ -375,7 +97,6 @@ export function ReportsManager({ role }: Props) {
   const [locDraft, setLocDraft] = useState({ from: threeYearStart, to: todayStr, q: '' });
   const [locApplied, setLocApplied] = useState({ from: threeYearStart, to: todayStr, q: '' });
 
-  // Tải dữ liệu cho tab đang chọn
   const finParams = useMemo<FinancialMatrixParams>(() => {
     if (finMode === 'quarter') return { mode: 'quarter', year: finYear, quarter: finQuarter };
     if (finMode === 'month') return { mode: 'month', year: finYear, month: finMonth };
@@ -388,7 +109,6 @@ export function ReportsManager({ role }: Props) {
     [tab, finParams],
   );
 
-  // Chuẩn hóa dữ liệu Thu - Chi - Lợi nhuận an toàn (tương thích cả API cũ và mới, tránh lỗi undefined)
   const finMatrixData = useMemo<FinancialMatrixReport | null>(() => {
     if (!finMatrixRaw || !Array.isArray(finMatrixRaw.rows)) return null;
     const columns =
@@ -414,8 +134,8 @@ export function ReportsManager({ role }: Props) {
   }, [finMatrixRaw, finYear]);
 
   const { data: prodMatrixData, loading: prodLoading, error: prodError } = useAsync(
-    () => (tab === 'product-matrix' ? reportService.productMatrix(selectedYear) : Promise.resolve(null)),
-    [tab, selectedYear],
+    () => (availableTabs.length > 0 && tab === 'product-matrix' ? reportService.productMatrix(selectedYear) : Promise.resolve(null)),
+    [availableTabs.length, tab, selectedYear],
   );
 
   const { data: empMatrixData, loading: empLoading, error: empError } = useAsync(
@@ -436,7 +156,6 @@ export function ReportsManager({ role }: Props) {
     [tab, locApplied.from, locApplied.to],
   );
 
-  // Lọc & sắp xếp trên client
   const normalizedSearch = searchText.trim().toLowerCase();
 
   const filteredProducts = useMemo(() => {
@@ -487,11 +206,11 @@ export function ReportsManager({ role }: Props) {
     return locationData.filter((l) => l.province.toLowerCase().includes(q));
   }, [locationData, locApplied.q]);
 
-  // Phân trang mặc định 12 dòng/trang (>= Top 10)
-  const pgProducts = useClientPagination(filteredProducts, 12);
-  const pgEmployees = useClientPagination(filteredEmployees, 12);
-  const pgCustomers = useClientPagination(filteredCustomers, 12);
-  const pgLocations = useClientPagination(filteredLocations, 12);
+  // Mỗi bảng thống kê cố định hiển thị Top 10
+  const top10Products = useMemo(() => filteredProducts.slice(0, 10), [filteredProducts]);
+  const top10Employees = useMemo(() => filteredEmployees.slice(0, 10), [filteredEmployees]);
+  const top10Customers = useMemo(() => filteredCustomers.slice(0, 10), [filteredCustomers]);
+  const top10Locations = useMemo(() => filteredLocations.slice(0, 10), [filteredLocations]);
 
   async function handleExportExcel() {
     setExporting(true);
@@ -511,44 +230,90 @@ export function ReportsManager({ role }: Props) {
     }
   }
 
+  // Mô tả kỳ báo cáo hiện hành cho tiêu đề PDF khi in
+  const printPeriodSubtitle = useMemo(() => {
+    if (tab === 'financial-matrix') {
+      const modeLabel =
+        finMode === 'year'
+          ? 'Theo Năm (4 Quý)'
+          : finMode === 'quarter'
+            ? 'Theo Quý (3 Tháng)'
+            : finMode === 'month'
+              ? 'Theo Tháng (4 Tuần)'
+              : 'Theo khoảng ngày tùy chọn';
+      return `Kỳ báo cáo: ${finMatrixData?.periodTitle ?? `Năm ${finYear}`} • Chế độ: ${modeLabel}`;
+    }
+    if (tab === 'product-matrix' || tab === 'employee-matrix') {
+      const qTxt = selectedQuarter === 0 ? 'Cả 4 quý (Q1–Q4)' : `Quý ${selectedQuarter} (Q${selectedQuarter})`;
+      return `Kỳ báo cáo: Năm ${selectedYear} • Phạm vi: ${qTxt}`;
+    }
+    if (tab === 'customer-matrix') {
+      const yRange = cusMatrixData?.years?.join(' – ') ?? `${selectedYear - 2} – ${selectedYear}`;
+      return `Chu kỳ thống kê 3 năm liên tiếp: ${yRange}`;
+    }
+    return `Khoảng thời gian: Từ ${locApplied.from} đến ${locApplied.to}`;
+  }, [tab, finMode, finMatrixData, finYear, selectedYear, selectedQuarter, cusMatrixData, locApplied.from, locApplied.to]);
+
   const selectableYears = [currentYear - 2, currentYear - 1, currentYear];
+  const todayFormatted = `Ngày ${now.getDate()} tháng ${now.getMonth() + 1} năm ${now.getFullYear()}`;
 
   return (
     <>
-      <div className="print-only" style={{ marginBottom: 20 }}>
-        <h2 style={{ fontSize: 20, margin: 0 }}>SHOESTORE - BÁO CÁO THỐNG KÊ QUẢN TRỊ</h2>
-        <p style={{ margin: '4px 0', fontSize: 13, color: '#444' }}>
-          Thời gian in: {new Date().toLocaleString('vi-VN')} | Báo cáo:{' '}
-          {availableTabs.find((t) => t.key === tab)?.label}
-        </p>
+      {/* TIÊU ĐỀ BÁO CÁO CHUYÊN NGHIỆP CHỈ HIỂN THỊ KHI IN / XUẤT PDF */}
+      <div className="print-only print-header">
+        <div className="print-header__top">
+          <div className="print-header__brand">
+            <div className="print-header__logo">SHOESTORE</div>
+            <div className="print-header__org">HỆ THỐNG QUẢN LÝ BÁN LẺ GIÀY THỂ THAO</div>
+            <div className="print-header__addr">Website: shoestore.vn • Báo cáo quản trị định kỳ (M15)</div>
+          </div>
+          <div className="print-header__meta">
+            <div><strong>Thời gian xuất:</strong> {now.toLocaleString('vi-VN')}</div>
+            <div><strong>Người lập biểu:</strong> {user?.fullName || 'Quản trị viên'}</div>
+            <div><strong>Đơn vị tính:</strong> Việt Nam Đồng (VNĐ)</div>
+          </div>
+        </div>
+        <div className="print-header__title-box">
+          <h1>{PRINT_TITLES[tab] || 'BÁO CÁO THỐNG KÊ QUẢN TRỊ'}</h1>
+          <p>{printPeriodSubtitle}</p>
+        </div>
       </div>
 
       <PageHeader
         title="Báo cáo thống kê"
         actions={
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button
-              type="button"
-              className="btn btn--outline"
-              onClick={() => window.print()}
-              title="In hoặc xuất PDF báo cáo"
-            >
-              🖨 In / Xuất PDF
-            </button>
-            <button
-              type="button"
-              className="btn btn--primary"
-              onClick={handleExportExcel}
-              disabled={exporting}
-            >
-              {exporting ? 'Đang xuất…' : '📥 Xuất Excel'}
-            </button>
-          </div>
+          canPrintOrExport ? (
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                type="button"
+                className="btn btn--outline"
+                onClick={() => window.print()}
+                title="In hoặc xuất PDF báo cáo"
+              >
+                🖨 In / Xuất PDF
+              </button>
+              <button
+                type="button"
+                className="btn btn--primary"
+                onClick={handleExportExcel}
+                disabled={exporting}
+              >
+                {exporting ? 'Đang xuất…' : '📥 Xuất Excel'}
+              </button>
+            </div>
+          ) : undefined
         }
       />
 
-      <div className="card">
-        <div style={{ marginBottom: 16 }}>
+      {availableTabs.length === 0 ? (
+        <div className="card">
+          <p className="muted center pad">
+            Tài khoản bộ phận Kho không có quyền xem báo cáo doanh thu. Vui lòng sử dụng mục Tồn kho, Thẻ kho và Kiểm kê.
+          </p>
+        </div>
+      ) : (
+      <div className="card report-card">
+        <div className="no-print" style={{ marginBottom: 16 }}>
           <Tabs
             tabs={availableTabs}
             value={tab}
@@ -565,6 +330,7 @@ export function ReportsManager({ role }: Props) {
         {tab === 'financial-matrix' && (
           <div>
             <div
+              className="no-print"
               style={{
                 display: 'flex',
                 flexWrap: 'wrap',
@@ -765,7 +531,7 @@ export function ReportsManager({ role }: Props) {
                     </div>
                   </div>
 
-                  <FinancialGroupedColumnChart data={finMatrixData} />
+                  <FinancialComboChart data={finMatrixData} />
                 </div>
               </>
             )}
@@ -773,11 +539,14 @@ export function ReportsManager({ role }: Props) {
         )}
 
         {/* =====================================================================
-            2. SẢN PHẨM (THÀNH TIỀN TỪNG SẢN PHẨM THEO QUÝ)
+            2. SẢN PHẨM (BẢNG TOP 10 SẢN PHẨM + BIỂU ĐỒ TOP 5 SẢN PHẨM)
            ===================================================================== */}
         {tab === 'product-matrix' && (
           <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 18 }}>
+            <div
+              className="no-print"
+              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 18 }}
+            >
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                 <span style={{ fontWeight: 600, fontSize: 13.5 }}>Năm:</span>
                 <select
@@ -836,7 +605,7 @@ export function ReportsManager({ role }: Props) {
                     value={`${filteredProducts.length} sản phẩm`}
                     icon="cart"
                     tone="blue"
-                    hint="Thống kê tối thiểu Top 10+ sản phẩm"
+                    hint="Bảng mặc định Top 10 • Biểu đồ Top 5"
                   />
                   <StatCard
                     label={`Tổng thành tiền SP năm ${selectedYear}`}
@@ -849,7 +618,7 @@ export function ReportsManager({ role }: Props) {
                 <div className="report-split">
                   <div className="report-panel">
                     <h4 className="report-panel__title">
-                      Tổng tiền hóa đơn theo Sản phẩm — Năm {selectedYear}
+                      Bảng tổng tiền hóa đơn theo Sản phẩm — Năm {selectedYear}
                     </h4>
                     <p className="report-panel__sub">
                       Thành tiền thực tế của từng sản phẩm trong hóa đơn đã giao qua 4 quý
@@ -873,8 +642,8 @@ export function ReportsManager({ role }: Props) {
                           </tr>
                         </thead>
                         <tbody>
-                          {pgProducts.paginatedItems.map((p: ProductMatrixRow, idx: number) => {
-                            const rank = (pgProducts.page - 1) * pgProducts.pageSize + idx + 1;
+                          {top10Products.map((p: ProductMatrixRow, idx: number) => {
+                            const rank = idx + 1;
                             return (
                               <tr key={p.productId}>
                                 <td>
@@ -884,7 +653,9 @@ export function ReportsManager({ role }: Props) {
                                 </td>
                                 <td>
                                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                                    <Thumb src={p.imageUrl} alt={p.productName} />
+                                    <span className="no-print">
+                                      <Thumb src={p.imageUrl} alt={p.productName} />
+                                    </span>
                                     <div>
                                       <strong>{p.productName}</strong>
                                       <div className="muted small">Mã SP #{p.productId}</div>
@@ -907,62 +678,22 @@ export function ReportsManager({ role }: Props) {
                               </tr>
                             );
                           })}
-                          <tr style={{ backgroundColor: '#f8fafc', fontWeight: 700 }}>
-                            <td colSpan={2}>Tổng cộng ({filteredProducts.length} SP)</td>
-                            <td className="num">{formatVnd(filteredProducts.reduce((s, x) => s + x.q1, 0))}</td>
-                            <td className="num">{formatVnd(filteredProducts.reduce((s, x) => s + x.q2, 0))}</td>
-                            <td className="num">{formatVnd(filteredProducts.reduce((s, x) => s + x.q3, 0))}</td>
-                            <td className="num">{formatVnd(filteredProducts.reduce((s, x) => s + x.q4, 0))}</td>
+                          <tr className="table-total-row">
+                            <td colSpan={2}>Tổng cộng (Top {top10Products.length} SP)</td>
+                            <td className="num">{formatVnd(top10Products.reduce((s, x) => s + x.q1, 0))}</td>
+                            <td className="num">{formatVnd(top10Products.reduce((s, x) => s + x.q2, 0))}</td>
+                            <td className="num">{formatVnd(top10Products.reduce((s, x) => s + x.q3, 0))}</td>
+                            <td className="num">{formatVnd(top10Products.reduce((s, x) => s + x.q4, 0))}</td>
                             <td className="num" style={{ color: '#2563eb' }}>
-                              {formatVnd(filteredProducts.reduce((s, x) => s + x.total, 0))}
+                              {formatVnd(top10Products.reduce((s, x) => s + x.total, 0))}
                             </td>
                           </tr>
                         </tbody>
                       </table>
                     </div>
-                    {pgProducts.paginationControl}
                   </div>
 
-                  <VerticalColumnChart
-                    title={`Biểu đồ cột Top 10 sản phẩm — Năm ${selectedYear}`}
-                    subtitle={
-                      selectedQuarter === 0
-                        ? 'Thành tiền bán ra của Top 10 sản phẩm phân bổ theo 4 quý'
-                        : `So sánh thành tiền Quý ${selectedQuarter} của Top 10 sản phẩm`
-                    }
-                    legend={
-                      selectedQuarter === 0
-                        ? [
-                            { label: 'Quý 1', color: QUARTER_COLORS[0] },
-                            { label: 'Quý 2', color: QUARTER_COLORS[1] },
-                            { label: 'Quý 3', color: QUARTER_COLORS[2] },
-                            { label: 'Quý 4', color: QUARTER_COLORS[3] },
-                          ]
-                        : [{ label: `Quý ${selectedQuarter}`, color: QUARTER_COLORS[selectedQuarter - 1] }]
-                    }
-                    items={filteredProducts.map((p) => {
-                      if (selectedQuarter >= 1 && selectedQuarter <= 4) {
-                        const val = p[`q${selectedQuarter}` as 'q1' | 'q2' | 'q3' | 'q4'];
-                        return {
-                          id: p.productId,
-                          label: p.productName,
-                          segments: [{ label: `Q${selectedQuarter}`, value: val, color: QUARTER_COLORS[selectedQuarter - 1] }],
-                          total: val,
-                        };
-                      }
-                      return {
-                        id: p.productId,
-                        label: p.productName,
-                        segments: [
-                          { label: 'Q1', value: p.q1, color: QUARTER_COLORS[0] },
-                          { label: 'Q2', value: p.q2, color: QUARTER_COLORS[1] },
-                          { label: 'Q3', value: p.q3, color: QUARTER_COLORS[2] },
-                          { label: 'Q4', value: p.q4, color: QUARTER_COLORS[3] },
-                        ],
-                        total: p.total,
-                      };
-                    })}
-                  />
+                  <ProductQuarterChart items={filteredProducts} year={selectedYear} selectedQuarter={selectedQuarter} />
                 </div>
               </>
             )}
@@ -974,7 +705,10 @@ export function ReportsManager({ role }: Props) {
            ===================================================================== */}
         {tab === 'employee-matrix' && (
           <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 18 }}>
+            <div
+              className="no-print"
+              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 18 }}
+            >
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                 <span style={{ fontWeight: 600, fontSize: 13.5 }}>Năm:</span>
                 <select
@@ -1033,7 +767,7 @@ export function ReportsManager({ role }: Props) {
                     value={`${filteredEmployees.length} nhân viên`}
                     icon="wallet"
                     tone="blue"
-                    hint="Thống kê tối thiểu Top 10+ nhân viên"
+                    hint="Bảng mặc định Top 10 • Biểu đồ Top 5"
                   />
                   <StatCard
                     label={`Tổng doanh số NV năm ${selectedYear}`}
@@ -1046,7 +780,7 @@ export function ReportsManager({ role }: Props) {
                 <div className="report-split">
                   <div className="report-panel">
                     <h4 className="report-panel__title">
-                      Tổng tiền hóa đơn theo Nhân viên — Năm {selectedYear}
+                      Bảng tổng tiền hóa đơn theo Nhân viên — Năm {selectedYear}
                     </h4>
                     <p className="report-panel__sub">
                       {selectedQuarter === 0
@@ -1072,8 +806,8 @@ export function ReportsManager({ role }: Props) {
                           </tr>
                         </thead>
                         <tbody>
-                          {pgEmployees.paginatedItems.map((emp: EmployeeMatrixRow, idx: number) => {
-                            const rank = (pgEmployees.page - 1) * pgEmployees.pageSize + idx + 1;
+                          {top10Employees.map((emp: EmployeeMatrixRow, idx: number) => {
+                            const rank = idx + 1;
                             return (
                               <tr key={emp.employeeId}>
                                 <td>
@@ -1101,62 +835,22 @@ export function ReportsManager({ role }: Props) {
                               </tr>
                             );
                           })}
-                          <tr style={{ backgroundColor: '#f8fafc', fontWeight: 700 }}>
-                            <td colSpan={2}>Tổng cộng ({filteredEmployees.length} NV)</td>
-                            <td className="num">{formatVnd(filteredEmployees.reduce((s, x) => s + x.q1, 0))}</td>
-                            <td className="num">{formatVnd(filteredEmployees.reduce((s, x) => s + x.q2, 0))}</td>
-                            <td className="num">{formatVnd(filteredEmployees.reduce((s, x) => s + x.q3, 0))}</td>
-                            <td className="num">{formatVnd(filteredEmployees.reduce((s, x) => s + x.q4, 0))}</td>
+                          <tr className="table-total-row">
+                            <td colSpan={2}>Tổng cộng (Top {top10Employees.length} NV)</td>
+                            <td className="num">{formatVnd(top10Employees.reduce((s, x) => s + x.q1, 0))}</td>
+                            <td className="num">{formatVnd(top10Employees.reduce((s, x) => s + x.q2, 0))}</td>
+                            <td className="num">{formatVnd(top10Employees.reduce((s, x) => s + x.q3, 0))}</td>
+                            <td className="num">{formatVnd(top10Employees.reduce((s, x) => s + x.q4, 0))}</td>
                             <td className="num" style={{ color: '#2563eb' }}>
-                              {formatVnd(filteredEmployees.reduce((s, x) => s + x.total, 0))}
+                              {formatVnd(top10Employees.reduce((s, x) => s + x.total, 0))}
                             </td>
                           </tr>
                         </tbody>
                       </table>
                     </div>
-                    {pgEmployees.paginationControl}
                   </div>
 
-                  <VerticalColumnChart
-                    title={`Biểu đồ cột Top 10 nhân viên — Năm ${selectedYear}`}
-                    subtitle={
-                      selectedQuarter === 0
-                        ? 'Cơ cấu doanh số đóng góp qua 4 quý (Q1 – Q4)'
-                        : `So sánh doanh số Quý ${selectedQuarter} của Top 10 nhân viên`
-                    }
-                    legend={
-                      selectedQuarter === 0
-                        ? [
-                            { label: 'Quý 1', color: QUARTER_COLORS[0] },
-                            { label: 'Quý 2', color: QUARTER_COLORS[1] },
-                            { label: 'Quý 3', color: QUARTER_COLORS[2] },
-                            { label: 'Quý 4', color: QUARTER_COLORS[3] },
-                          ]
-                        : [{ label: `Quý ${selectedQuarter}`, color: QUARTER_COLORS[selectedQuarter - 1] }]
-                    }
-                    items={filteredEmployees.map((e) => {
-                      if (selectedQuarter >= 1 && selectedQuarter <= 4) {
-                        const val = e[`q${selectedQuarter}` as 'q1' | 'q2' | 'q3' | 'q4'];
-                        return {
-                          id: e.employeeId,
-                          label: e.fullName,
-                          segments: [{ label: `Q${selectedQuarter}`, value: val, color: QUARTER_COLORS[selectedQuarter - 1] }],
-                          total: val,
-                        };
-                      }
-                      return {
-                        id: e.employeeId,
-                        label: e.fullName,
-                        segments: [
-                          { label: 'Q1', value: e.q1, color: QUARTER_COLORS[0] },
-                          { label: 'Q2', value: e.q2, color: QUARTER_COLORS[1] },
-                          { label: 'Q3', value: e.q3, color: QUARTER_COLORS[2] },
-                          { label: 'Q4', value: e.q4, color: QUARTER_COLORS[3] },
-                        ],
-                        total: e.total,
-                      };
-                    })}
-                  />
+                  <EmployeeQuarterChart items={filteredEmployees} year={selectedYear} selectedQuarter={selectedQuarter} />
                 </div>
               </>
             )}
@@ -1168,7 +862,10 @@ export function ReportsManager({ role }: Props) {
            ===================================================================== */}
         {tab === 'customer-matrix' && (
           <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 18 }}>
+            <div
+              className="no-print"
+              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 18 }}
+            >
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <span style={{ fontWeight: 600, fontSize: 13.5 }}>Chu kỳ 3 năm:</span>
                 <select
@@ -1228,10 +925,10 @@ export function ReportsManager({ role }: Props) {
                 <div className="report-split">
                   <div className="report-panel">
                     <h4 className="report-panel__title">
-                      Tổng tiền hóa đơn theo Khách hàng ({cusMatrixData.years.join(' – ')})
+                      Bảng tổng tiền hóa đơn theo Khách hàng ({cusMatrixData.years.join(' – ')})
                     </h4>
                     <p className="report-panel__sub">
-                      So sánh sức mua của từng khách hàng qua 3 năm liên tiếp (hiển thị tối thiểu Top 10+)
+                      So sánh sức mua của từng khách hàng qua 3 năm liên tiếp
                     </p>
                     <div className="table-wrap">
                       <table className="table table--compact">
@@ -1246,8 +943,8 @@ export function ReportsManager({ role }: Props) {
                           </tr>
                         </thead>
                         <tbody>
-                          {pgCustomers.paginatedItems.map((c: CustomerMatrixRow, idx: number) => {
-                            const rank = (pgCustomers.page - 1) * pgCustomers.pageSize + idx + 1;
+                          {top10Customers.map((c: CustomerMatrixRow, idx: number) => {
+                            const rank = idx + 1;
                             return (
                               <tr key={c.customerId}>
                                 <td>
@@ -1266,41 +963,23 @@ export function ReportsManager({ role }: Props) {
                               </tr>
                             );
                           })}
-                          <tr style={{ backgroundColor: '#f8fafc', fontWeight: 700 }}>
-                            <td colSpan={2}>Tổng cộng ({filteredCustomers.length} KH)</td>
+                          <tr className="table-total-row">
+                            <td colSpan={2}>Tổng cộng (Top {top10Customers.length} KH)</td>
                             {cusMatrixData.years.map((y) => (
                               <td key={y} className="num">
-                                {formatVnd(filteredCustomers.reduce((s, c) => s + (c.years[String(y)] ?? 0), 0))}
+                                {formatVnd(top10Customers.reduce((s, c) => s + (c.years[String(y)] ?? 0), 0))}
                               </td>
                             ))}
                             <td className="num" style={{ color: '#2563eb' }}>
-                              {formatVnd(filteredCustomers.reduce((s, c) => s + c.total, 0))}
+                              {formatVnd(top10Customers.reduce((s, c) => s + c.total, 0))}
                             </td>
                           </tr>
                         </tbody>
                       </table>
                     </div>
-                    {pgCustomers.paginationControl}
                   </div>
 
-                  <VerticalColumnChart
-                    title={`Biểu đồ cột Top 10 khách hàng (${cusMatrixData.years.join(' – ')})`}
-                    subtitle="So sánh giá trị mua hàng lũy kế của Top 10 khách hàng thân thiết nhất"
-                    legend={cusMatrixData.years.map((y, idx) => ({
-                      label: `Năm ${y}`,
-                      color: YEAR_COLORS[idx] ?? QUARTER_COLORS[idx],
-                    }))}
-                    items={filteredCustomers.map((c) => ({
-                      id: c.customerId,
-                      label: c.fullName,
-                      segments: cusMatrixData.years.map((y, idx) => ({
-                        label: String(y),
-                        value: c.years[String(y)] ?? 0,
-                        color: YEAR_COLORS[idx] ?? QUARTER_COLORS[idx],
-                      })),
-                      total: c.total,
-                    }))}
-                  />
+                  <CustomerYearsChart report={cusMatrixData} items={filteredCustomers} />
                 </div>
               </>
             )}
@@ -1312,7 +991,7 @@ export function ReportsManager({ role }: Props) {
            ===================================================================== */}
         {tab === 'locations' && (
           <div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 18 }}>
+            <div className="no-print" style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 18 }}>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                 <span style={{ fontSize: 13.5, fontWeight: 600, color: '#475569' }}>Kỳ thống kê:</span>
                 {locationPresets.map((p) => (
@@ -1409,7 +1088,7 @@ export function ReportsManager({ role }: Props) {
                   <div className="report-panel">
                     <h4 className="report-panel__title">Bảng xếp hạng doanh thu theo Địa điểm</h4>
                     <p className="report-panel__sub">
-                      Sắp xếp giảm dần theo tổng tiền hóa đơn giao thành công (Top {filteredLocations.length} địa điểm)
+                      Sắp xếp giảm dần theo tổng tiền hóa đơn giao thành công ({filteredLocations.length} địa điểm)
                     </p>
                     <div className="table-wrap">
                       <table className="table table--compact">
@@ -1423,8 +1102,8 @@ export function ReportsManager({ role }: Props) {
                           </tr>
                         </thead>
                         <tbody>
-                          {pgLocations.paginatedItems.map((loc: LocationReport, idx: number) => {
-                            const rank = (pgLocations.page - 1) * pgLocations.pageSize + idx + 1;
+                          {top10Locations.map((loc: LocationReport, idx: number) => {
+                            const rank = idx + 1;
                             return (
                               <tr key={loc.province}>
                                 <td>
@@ -1441,46 +1120,48 @@ export function ReportsManager({ role }: Props) {
                               </tr>
                             );
                           })}
-                          <tr style={{ backgroundColor: '#f8fafc', fontWeight: 700 }}>
-                            <td colSpan={2}>Tổng cộng ({filteredLocations.length} địa điểm)</td>
-                            <td className="num">{formatNumber(filteredLocations.reduce((s, x) => s + x.orders, 0))} đơn</td>
+                          <tr className="table-total-row">
+                            <td colSpan={2}>Tổng cộng (Top {top10Locations.length} địa điểm)</td>
+                            <td className="num">{formatNumber(top10Locations.reduce((s, x) => s + x.orders, 0))} đơn</td>
                             <td className="num" style={{ color: '#2563eb' }}>
-                              {formatVnd(filteredLocations.reduce((s, x) => s + x.revenue, 0))}
+                              {formatVnd(top10Locations.reduce((s, x) => s + x.revenue, 0))}
                             </td>
-                            <td className="num">100%</td>
+                            <td className="num">
+                              {Math.min(100, Math.round(top10Locations.reduce((s, x) => s + x.percentage, 0) * 10) / 10)}%
+                            </td>
                           </tr>
                         </tbody>
                       </table>
                     </div>
-                    {pgLocations.paginationControl}
                   </div>
 
-                  <VerticalColumnChart
-                    title="Biểu đồ cột Top 10 địa điểm mua hàng"
-                    subtitle="Xếp hạng doanh thu hóa đơn theo Tỉnh / Thành phố"
-                    legend={[
-                      { label: 'Top 1 – 3 dẫn đầu', color: '#2563eb' },
-                      { label: 'Top 4 – 10 tiếp theo', color: '#60a5fa' },
-                    ]}
-                    items={filteredLocations.map((loc, idx) => ({
-                      id: loc.province,
-                      label: loc.province,
-                      extra: `${loc.orders} đơn • ${loc.percentage}%`,
-                      segments: [
-                        {
-                          label: loc.province,
-                          value: loc.revenue,
-                          color: idx < 3 ? '#2563eb' : '#60a5fa',
-                        },
-                      ],
-                      total: loc.revenue,
-                    }))}
-                  />
+                  <LocationCharts items={filteredLocations} />
                 </div>
               </>
             )}
           </div>
         )}
+      </div>
+      )}
+
+      {/* CHÂN TRANG CHỮ KÝ CHỈ HIỂN THỊ KHI IN / XUẤT PDF */}
+      <div className="print-only print-footer">
+        <div className="print-footer__date">{todayFormatted}</div>
+        <div className="print-footer__signs">
+          <div className="print-footer__col">
+            <strong>Người lập biểu</strong>
+            <span>(Ký, ghi rõ họ tên)</span>
+            <div className="print-footer__signer">{user?.fullName || ''}</div>
+          </div>
+          <div className="print-footer__col">
+            <strong>Kế toán / Kiểm soát</strong>
+            <span>(Ký, ghi rõ họ tên)</span>
+          </div>
+          <div className="print-footer__col">
+            <strong>Quản lý cửa hàng</strong>
+            <span>(Ký, đóng dấu)</span>
+          </div>
+        </div>
       </div>
     </>
   );

@@ -96,6 +96,19 @@ export const reportRepository = {
       ...refundRes.recordset.map((r) => r.period),
     ]);
 
+    // Khi nhóm theo ngày trong khoảng <= 31 ngày (vd: 7 ngày gần nhất), luôn điền đủ từng ngày (kể cả ngày 0 đ)
+    if (groupBy === 'day') {
+      const start = new Date(`${from}T00:00:00.000Z`);
+      const end = new Date(`${to}T00:00:00.000Z`);
+      const spanDays = Math.round((end.getTime() - start.getTime()) / 86400000) + 1;
+      if (spanDays >= 1 && spanDays <= 31) {
+        for (let i = 0; i < spanDays; i++) {
+          const cur = new Date(start.getTime() + i * 86400000);
+          allPeriods.add(cur.toISOString().slice(0, 10));
+        }
+      }
+    }
+
     const sortedPeriods = Array.from(allPeriods).sort();
     const invMap = new Map(invoiceRes.recordset.map((r) => [r.period, r]));
 

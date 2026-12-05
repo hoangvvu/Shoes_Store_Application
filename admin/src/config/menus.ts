@@ -48,6 +48,5 @@ export const MENUS: Record<EmployeeRole, MenuItem[]> = {
     { label: 'Kiểm kê', path: '/warehouse/stocktake', icon: 'clipboard' },
     { label: 'Thẻ kho', path: '/warehouse/stock-cards', icon: 'book' },
     { label: 'Hàng trả', path: '/warehouse/returns', icon: 'return' },
-    { label: 'Báo cáo kho', path: '/warehouse/reports', icon: 'chart' },
   ],
 };

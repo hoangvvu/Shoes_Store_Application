@@ -42,7 +42,6 @@ import SalesReportsPage from '../pages/sales/SalesReportsPage';
 import WarehouseHomePage from '../pages/warehouse/WarehouseHomePage';
 import WarehouseInventoryPage from '../pages/warehouse/WarehouseInventoryPage';
 import WarehouseReceiptsPage from '../pages/warehouse/WarehouseReceiptsPage';
-import WarehouseReportsPage from '../pages/warehouse/WarehouseReportsPage';
 import WarehouseStockCardsPage from '../pages/warehouse/WarehouseStockCardsPage';
 import WarehouseStocktakePage from '../pages/warehouse/WarehouseStocktakePage';
 import WarehouseSuppliersPage from '../pages/warehouse/WarehouseSuppliersPage';
@@ -116,7 +115,7 @@ export function AppRoutes() {
           <Route path="suppliers" element={<WarehouseSuppliersPage />} />
           <Route path="stocktake" element={<WarehouseStocktakePage />} />
           <Route path="stock-cards" element={<WarehouseStockCardsPage />} />
-          <Route path="reports" element={<WarehouseReportsPage />} />
+          <Route path="reports" element={<Navigate to="/warehouse/inventory" replace />} />
           <Route path="profile" element={<ProfilePage />} />
           <Route path="*" element={<PlaceholderPage role="WAREHOUSE" />} />
         </Route>

@@ -1,21 +1,40 @@
+import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { reportService } from '../../services/report.service';
 import type { RevenuePoint, TopProduct } from '../../types/report';
-import { formatNumber, formatVnd, formatVndShort, lastDays, thisMonth } from '../../utils/format';
+import { formatNumber, formatVnd, formatVndShort, lastDays, thisMonth, ymd } from '../../utils/format';
 import { useAsync } from '../../utils/useAsync';
 import { PageHeader } from '../../components/common/PageHeader';
 import { BarChart, LoadState, Meter, StatCard, Thumb } from '../../components/common/Widgets';
 
 /** M15 – Bảng điều khiển Quản trị viên (Dashboard). */
 export default function AdminHomePage() {
-  const monthRange = thisMonth();
-  const weekRange = lastDays(7);
+  const monthRange = useMemo(() => thisMonth(), []);
+  const weekRange = useMemo(() => lastDays(7), []);
 
-  const { data: revMonth, loading: revLoading } = useAsync(() => reportService.revenue({ ...monthRange, groupBy: 'day' }), []);
-  const { data: revWeek } = useAsync(() => reportService.revenue({ ...weekRange, groupBy: 'day' }), []);
-  const { data: topProducts, loading: prodLoading } = useAsync(() => reportService.topProducts({ ...monthRange, limit: 5 }), []);
-  const { data: orders } = useAsync(() => reportService.orders(monthRange), []);
+  const { data: revMonth, loading: revLoading } = useAsync(() => reportService.revenue({ ...monthRange, groupBy: 'day' }), [monthRange]);
+  const { data: revWeek, loading: weekLoading } = useAsync(() => reportService.revenue({ ...weekRange, groupBy: 'day' }), [weekRange]);
+  const { data: topProducts, loading: prodLoading } = useAsync(() => reportService.topProducts({ ...monthRange, limit: 5 }), [monthRange]);
+  const { data: orders } = useAsync(() => reportService.orders(monthRange), [monthRange]);
   const { data: stockAlerts } = useAsync(() => reportService.stock({ threshold: 5 }), []);
+
+  // Đảm bảo biểu đồ "Doanh thu 7 ngày gần nhất" luôn đủ trọn 7 ngày liên tiếp (ngày không có đơn hiển thị 0 đ)
+  const fullWeekChartData = useMemo(() => {
+    const revMap = new Map((revWeek ?? []).map((r: RevenuePoint) => [r.period, r.netRevenue]));
+    const today = new Date();
+    const points: { label: string; value: number }[] = [];
+    for (let offset = 6; offset >= 0; offset--) {
+      const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - offset);
+      const key = ymd(d);
+      const dd = String(d.getDate()).padStart(2, '0');
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      points.push({
+        label: `${dd}/${mm}`,
+        value: revMap.get(key) ?? 0,
+      });
+    }
+    return points;
+  }, [revWeek]);
 
   const totalNetRevenue = revMonth?.reduce((s: number, r: RevenuePoint) => s + r.netRevenue, 0) || 0;
   const totalOrders = orders?.byStatus.reduce((s: number, o: { count: number }) => s + o.count, 0) || 0;
@@ -72,14 +91,11 @@ export default function AdminHomePage() {
             <Link to="/admin/reports" className="link small">Chi tiết ›</Link>
           </div>
 
-          <LoadState loading={revLoading} error="" empty={!revLoading && (!revWeek || revWeek.length === 0)} />
+          <LoadState loading={weekLoading || revLoading} error="" empty={false} />
 
-          {revWeek && revWeek.length > 0 && (
+          {!weekLoading && (
             <BarChart
-              data={revWeek.map((r: RevenuePoint) => ({
-                label: r.period.slice(5),
-                value: r.netRevenue,
-              }))}
+              data={fullWeekChartData}
               format={formatVndShort}
             />
           )}
