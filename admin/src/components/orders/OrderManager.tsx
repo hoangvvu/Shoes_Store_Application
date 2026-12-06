@@ -121,7 +121,7 @@ export function OrderManager(_props: { basePath?: string }) {
             <table className="table">
               <thead>
                 <tr style={{ background: '#f8fafc' }}>
-                  <th>Mã đơn</th><th>Ngày tạo</th><th className="num">Phải trả</th><th>Kênh</th><th>Khách hàng</th>
+                  <th>Mã đơn</th><th>Ngày tạo</th><th className="num" style={{ paddingRight: 100 }}>Phải trả</th><th>Kênh</th><th>Khách hàng</th>
                   <th>Trạng thái</th><th>Thanh toán</th>
                 </tr>
               </thead>
@@ -138,7 +138,7 @@ export function OrderManager(_props: { basePath?: string }) {
                   >
                     <td><strong>#{o.invoiceId}</strong></td>
                     <td>{formatDateTime(o.invoiceDate)}</td>
-                    <td className="num">{formatVnd(o.amountPayable)}</td>
+                    <td className="num" style={{ paddingRight: 100 }}>{formatVnd(o.amountPayable)}</td>
                     <td>{o.channel === 'POS' ? 'Tại quầy' : 'Online'}</td>
                     <td>{o.customerName ?? 'Khách lẻ'}</td>
                     <td><OrderStatusBadge status={o.orderStatus} /></td>

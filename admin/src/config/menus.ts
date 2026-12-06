@@ -25,8 +25,7 @@ export const MENUS: Record<EmployeeRole, MenuItem[]> = {
     { label: 'Chương trình khuyến mãi', path: '/admin/promotions', icon: 'tag' },
     { label: 'Banner', path: '/admin/banners', icon: 'image' },
     { label: 'Thông báo', path: '/admin/notifications', icon: 'bell' },
-    { label: 'Báo cáo', path: '/admin/reports', icon: 'chart' },
-    { label: 'Nhật ký hệ thống', path: '/admin/audit', icon: 'history' },
+    { label: 'Thống kê', path: '/admin/reports', icon: 'chart' },
   ],
   SALES: [
     { label: 'Dashboard', path: '/sales', icon: 'dashboard' },
@@ -36,13 +35,11 @@ export const MENUS: Record<EmployeeRole, MenuItem[]> = {
     { label: 'Khách hàng', path: '/sales/customers', icon: 'user' },
     { label: 'Sản phẩm', path: '/sales/products', icon: 'box' },
     { label: 'Đánh giá', path: '/sales/reviews', icon: 'star' },
-    { label: 'Báo cáo bán hàng', path: '/sales/reports', icon: 'chart' },
   ],
   WAREHOUSE: [
     { label: 'Dashboard', path: '/warehouse', icon: 'dashboard' },
     { label: 'Tồn kho', path: '/warehouse/inventory', icon: 'warehouse' },
     { label: 'Nhập kho', path: '/warehouse/receipts', icon: 'box' },
     { label: 'Nhà cung cấp', path: '/warehouse/suppliers', icon: 'truck' },
-    { label: 'Báo cáo kho', path: '/warehouse/reports', icon: 'chart' },
   ],
 };

@@ -9,7 +9,7 @@ import { idParam } from '../validators/common';
 import { createAddressSchema, updateAddressSchema } from '../validators/address.validator';
 
 const r = Router();
-r.use(authenticate, requireRole(ROLES.CUSTOMER)); // chỉ khách thao tác địa chỉ của chính mình
+r.use(authenticate, requireRole(ROLES.CUSTOMER)); 
 r.get('/', h(c.list));
 r.post('/', validate(createAddressSchema), h(c.create));
 r.put('/:id', validate(idParam, 'params'), validate(updateAddressSchema), h(c.update));
