@@ -1,0 +1,210 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 560" width="1600" height="560" font-family="'Segoe UI', 'Inter', 'Helvetica Neue', Arial, sans-serif">
+  <defs>
+    <!-- Subtle card shadow -->
+    <filter id="cardShadow" x="-12%" y="-12%" width="124%" height="136%">
+      <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#0F172A" flood-opacity="0.07"/>
+    </filter>
+
+    <!-- Arrowhead: Request (solid slate) -->
+    <marker id="arrowReq" viewBox="0 0 12 12" refX="9.5" refY="6" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M1.5 1.5 L10 6 L1.5 10.5 Z" fill="#334155"/>
+    </marker>
+
+    <!-- Arrowhead: Response (dashed teal) -->
+    <marker id="arrowRes" viewBox="0 0 12 12" refX="9.5" refY="6" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M1.5 1.5 L10 6 L1.5 10.5 Z" fill="#0D9488"/>
+    </marker>
+
+    <!-- Soft layer gradients -->
+    <linearGradient id="bgPres" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F0F7FF"/>
+      <stop offset="100%" stop-color="#E6F0FE"/>
+    </linearGradient>
+    <linearGradient id="bgApp" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F3F2FF"/>
+      <stop offset="100%" stop-color="#EAE8FE"/>
+    </linearGradient>
+    <linearGradient id="bgData" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ECFDF5"/>
+      <stop offset="100%" stop-color="#DCFCE7"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Pure white canvas -->
+  <rect width="1600" height="560" fill="#FFFFFF"/>
+
+  <!-- ==================== LAYER CONTAINERS ==================== -->
+  <!-- 1. Presentation Layer -->
+  <rect x="32" y="40" width="356" height="480" rx="22" fill="url(#bgPres)" stroke="#BFDBFE" stroke-width="1.5"/>
+  <rect x="54" y="62" width="188" height="34" rx="17" fill="#2563EB"/>
+  <text x="148" y="84" text-anchor="middle" fill="#FFFFFF" font-size="14" font-weight="700" letter-spacing="0.2">Presentation Layer</text>
+
+  <!-- 2. Application Layer -->
+  <rect x="422" y="40" width="626" height="480" rx="22" fill="url(#bgApp)" stroke="#C7D2FE" stroke-width="1.5"/>
+  <rect x="444" y="62" width="180" height="34" rx="17" fill="#4F46E5"/>
+  <text x="534" y="84" text-anchor="middle" fill="#FFFFFF" font-size="14" font-weight="700" letter-spacing="0.2">Application Layer</text>
+
+  <!-- 3. Data Access Layer -->
+  <rect x="1082" y="40" width="486" height="480" rx="22" fill="url(#bgData)" stroke="#A7F3D0" stroke-width="1.5"/>
+  <rect x="1104" y="62" width="180" height="34" rx="17" fill="#059669"/>
+  <text x="1194" y="84" text-anchor="middle" fill="#FFFFFF" font-size="14" font-weight="700" letter-spacing="0.2">Data Access Layer</text>
+
+  <!-- ==================== FORWARD ARROWS (REQUEST) ==================== -->
+  <!-- Admin Web -> Axios Client (horizontal entry) -->
+  <path d="M 186 200 L 198 200 Q 209 200 209 211 L 209 251 Q 209 262 220 262 L 229 262"
+        fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#arrowReq)"/>
+  <!-- Mobile App -> Axios Client (horizontal entry) -->
+  <path d="M 186 356 L 198 356 Q 209 356 209 345 L 209 305 Q 209 294 220 294 L 229 294"
+        fill="none" stroke="#334155" stroke-width="2.4" marker-end="url(#arrowReq)"/>
+
+  <!-- Axios Client -> Routes -->
+  <line x1="366" y1="278" x2="441" y2="278" stroke="#334155" stroke-width="2.4" marker-end="url(#arrowReq)"/>
+  <!-- Routes -> Middleware -->
+  <line x1="568" y1="278" x2="593" y2="278" stroke="#334155" stroke-width="2.4" marker-end="url(#arrowReq)"/>
+  <!-- Middleware -> Controller -->
+  <line x1="720" y1="278" x2="745" y2="278" stroke="#334155" stroke-width="2.4" marker-end="url(#arrowReq)"/>
+  <!-- Controller -> Service -->
+  <line x1="872" y1="278" x2="897" y2="278" stroke="#334155" stroke-width="2.4" marker-end="url(#arrowReq)"/>
+  <!-- Service -> Repository -->
+  <line x1="1024" y1="278" x2="1101" y2="278" stroke="#334155" stroke-width="2.4" marker-end="url(#arrowReq)"/>
+  <!-- Repository -> Database Pool -->
+  <line x1="1234" y1="278" x2="1257" y2="278" stroke="#334155" stroke-width="2.4" marker-end="url(#arrowReq)"/>
+  <!-- Database Pool -> SQL Server -->
+  <line x1="1390" y1="278" x2="1413" y2="278" stroke="#334155" stroke-width="2.4" marker-end="url(#arrowReq)"/>
+
+  <!-- ==================== RETURN ARROWS (RESPONSE) ==================== -->
+  <!-- SQL Server -> Repository -->
+  <path d="M 1481 330 L 1481 436 Q 1481 448 1469 448 L 1193 448 Q 1181 448 1181 436 L 1181 334"
+        fill="none" stroke="#0D9488" stroke-width="2.2" stroke-dasharray="7 5" marker-end="url(#arrowRes)"/>
+  <!-- Repository -> Controller -->
+  <path d="M 1157 330 L 1157 436 Q 1157 448 1145 448 L 834 448 Q 822 448 822 436 L 822 334"
+        fill="none" stroke="#0D9488" stroke-width="2.2" stroke-dasharray="7 5" marker-end="url(#arrowRes)"/>
+  <!-- Controller -> Axios Client -->
+  <path d="M 798 330 L 798 436 Q 798 448 786 448 L 311 448 Q 299 448 299 436 L 299 334"
+        fill="none" stroke="#0D9488" stroke-width="2.2" stroke-dasharray="7 5" marker-end="url(#arrowRes)"/>
+
+  <!-- ==================== ENTITY CARDS (TITLE ONLY) ==================== -->
+
+  <!-- 1. Admin Web -->
+  <g filter="url(#cardShadow)">
+    <rect x="54" y="152" width="132" height="96" rx="14" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.5"/>
+    <rect x="92" y="152" width="56" height="4" rx="2" fill="#2563EB"/>
+    <g transform="translate(106, 171)" fill="none" stroke="#2563EB" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="2" y="3" width="24" height="16" rx="2.5"/>
+      <line x1="9" y1="23" x2="19" y2="23"/>
+      <line x1="14" y1="19" x2="14" y2="23"/>
+    </g>
+    <text x="120" y="225" text-anchor="middle" fill="#0F172A" font-size="15.5" font-weight="700">Admin Web</text>
+  </g>
+
+  <!-- 2. Mobile App -->
+  <g filter="url(#cardShadow)">
+    <rect x="54" y="308" width="132" height="96" rx="14" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.5"/>
+    <rect x="92" y="308" width="56" height="4" rx="2" fill="#2563EB"/>
+    <g transform="translate(106, 327)" fill="none" stroke="#2563EB" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="6" y="2" width="16" height="24" rx="3"/>
+      <line x1="12" y1="22" x2="16" y2="22"/>
+    </g>
+    <text x="120" y="381" text-anchor="middle" fill="#0F172A" font-size="15.5" font-weight="700">Mobile App</text>
+  </g>
+
+  <!-- 3. Axios Client -->
+  <g filter="url(#cardShadow)">
+    <rect x="232" y="226" width="134" height="104" rx="14" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.5"/>
+    <rect x="271" y="226" width="56" height="4" rx="2" fill="#0284C7"/>
+    <g transform="translate(285, 247)" fill="none" stroke="#0284C7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <polyline points="17 2 22 7 17 12"/>
+      <line x1="4" y1="7" x2="22" y2="7"/>
+      <polyline points="9 22 4 17 9 12"/>
+      <line x1="22" y1="17" x2="4" y2="17"/>
+    </g>
+    <text x="299" y="303" text-anchor="middle" fill="#0F172A" font-size="15.5" font-weight="700">Axios Client</text>
+  </g>
+
+  <!-- 4. Routes -->
+  <g filter="url(#cardShadow)">
+    <rect x="444" y="226" width="124" height="104" rx="14" fill="#FFFFFF" stroke="#A5B4FC" stroke-width="1.5"/>
+    <rect x="478" y="226" width="56" height="4" rx="2" fill="#4F46E5"/>
+    <g transform="translate(492, 247)" fill="none" stroke="#4F46E5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="6" cy="19" r="3"/>
+      <path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/>
+      <circle cx="19" cy="5" r="3"/>
+    </g>
+    <text x="506" y="303" text-anchor="middle" fill="#0F172A" font-size="15.5" font-weight="700">Routes</text>
+  </g>
+
+  <!-- 5. Middleware -->
+  <g filter="url(#cardShadow)">
+    <rect x="596" y="226" width="124" height="104" rx="14" fill="#FFFFFF" stroke="#A5B4FC" stroke-width="1.5"/>
+    <rect x="630" y="226" width="56" height="4" rx="2" fill="#6366F1"/>
+    <g transform="translate(644, 247)" fill="none" stroke="#6366F1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M14 2 L24 6 V13 C24 19 19.5 23 14 25 C8.5 23 4 19 4 13 V6 Z"/>
+      <polyline points="10 13 13 16 18.5 10.5"/>
+    </g>
+    <text x="658" y="303" text-anchor="middle" fill="#0F172A" font-size="15.5" font-weight="700">Middleware</text>
+  </g>
+
+  <!-- 6. Controller -->
+  <g filter="url(#cardShadow)">
+    <rect x="748" y="226" width="124" height="104" rx="14" fill="#FFFFFF" stroke="#A5B4FC" stroke-width="1.5"/>
+    <rect x="782" y="226" width="56" height="4" rx="2" fill="#7C3AED"/>
+    <g transform="translate(796, 247)" fill="none" stroke="#7C3AED" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <line x1="4" y1="6" x2="24" y2="6"/>
+      <circle cx="10" cy="6" r="2.5" fill="#FFFFFF"/>
+      <line x1="4" y1="14" x2="24" y2="14"/>
+      <circle cx="18" cy="14" r="2.5" fill="#FFFFFF"/>
+      <line x1="4" y1="22" x2="24" y2="22"/>
+      <circle cx="12" cy="22" r="2.5" fill="#FFFFFF"/>
+    </g>
+    <text x="810" y="303" text-anchor="middle" fill="#0F172A" font-size="15.5" font-weight="700">Controller</text>
+  </g>
+
+  <!-- 7. Service -->
+  <g filter="url(#cardShadow)">
+    <rect x="900" y="226" width="124" height="104" rx="14" fill="#FFFFFF" stroke="#A5B4FC" stroke-width="1.5"/>
+    <rect x="934" y="226" width="56" height="4" rx="2" fill="#4F46E5"/>
+    <g transform="translate(948, 247)" fill="none" stroke="#4F46E5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <polygon points="14 2 25 8 14 14 3 8 14 2"/>
+      <polyline points="3 14 14 20 25 14"/>
+      <polyline points="3 19.5 14 25.5 25 19.5"/>
+    </g>
+    <text x="962" y="303" text-anchor="middle" fill="#0F172A" font-size="15.5" font-weight="700">Service</text>
+  </g>
+
+  <!-- 8. Repository -->
+  <g filter="url(#cardShadow)">
+    <rect x="1104" y="226" width="130" height="104" rx="14" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.5"/>
+    <rect x="1141" y="226" width="56" height="4" rx="2" fill="#059669"/>
+    <g transform="translate(1155, 247)" fill="none" stroke="#059669" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <polyline points="9 8 3 14 9 20"/>
+      <polyline points="19 8 25 14 19 20"/>
+      <line x1="16" y1="5" x2="12" y2="23"/>
+    </g>
+    <text x="1169" y="303" text-anchor="middle" fill="#0F172A" font-size="15.5" font-weight="700">Repository</text>
+  </g>
+
+  <!-- 9. Database Pool -->
+  <g filter="url(#cardShadow)">
+    <rect x="1260" y="226" width="130" height="104" rx="14" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.5"/>
+    <rect x="1297" y="226" width="56" height="4" rx="2" fill="#0D9488"/>
+    <g transform="translate(1311, 247)" fill="none" stroke="#0D9488" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="3" y="3" width="22" height="8" rx="2"/>
+      <rect x="3" y="15" width="22" height="8" rx="2"/>
+      <circle cx="8" cy="7" r="1" fill="#0D9488"/>
+      <circle cx="8" cy="19" r="1" fill="#0D9488"/>
+    </g>
+    <text x="1325" y="303" text-anchor="middle" fill="#0F172A" font-size="15" font-weight="700">Database Pool</text>
+  </g>
+
+  <!-- 10. SQL Server -->
+  <g filter="url(#cardShadow)">
+    <rect x="1416" y="226" width="130" height="104" rx="14" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.5"/>
+    <rect x="1453" y="226" width="56" height="4" rx="2" fill="#047857"/>
+    <g transform="translate(1467, 247)" fill="none" stroke="#047857" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <ellipse cx="14" cy="6" rx="10" ry="4"/>
+      <path d="M4 6 V20 C4 22.2 8.5 24 14 24 C19.5 24 24 22.2 24 20 V6"/>
+      <path d="M4 13 C4 15.2 8.5 17 14 17 C19.5 17 24 15.2 24 13"/>
+    </g>
+    <text x="1481" y="303" text-anchor="middle" fill="#0F172A" font-size="15.5" font-weight="700">SQL Server</text>
+  </g>
+</svg>
