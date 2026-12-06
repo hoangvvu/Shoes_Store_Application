@@ -10,10 +10,8 @@ import { BulkVariantModal } from './BulkVariantModal';
 import { ProductDetailPanel } from './ProductDetailPanel';
 import { ProductFormModal } from './ProductFormModal';
 
-const SIZE = 15;
+const SIZE = 10;
 const HEADER_H = 38;
-/** Bảng và khung chi tiết cùng chiều cao, kéo dài theo màn hình. */
-const PANEL_HEIGHT = 'calc(100vh - 48px)';
 
 interface Props {
   /** Không còn dùng (đã bỏ trang chi tiết), giữ lại để nơi gọi cũ không lỗi. */
@@ -172,17 +170,17 @@ export function ProductManager({ canEdit = true }: Props) {
           display: 'grid',
           gridTemplateColumns: selectedId !== null ? 'minmax(0, 1fr) 460px' : 'minmax(0, 1fr)',
           gap: 20,
-          alignItems: 'stretch',
+          alignItems: 'start',
         }}
       >
         <div
           className="card"
-          style={{ marginBottom: 0, minWidth: 0, display: 'flex', flexDirection: 'column', height: PANEL_HEIGHT, minHeight: 420 }}
+          style={{ marginBottom: 0, minWidth: 0, display: 'flex', flexDirection: 'column' }}
         >
           <LoadState loading={loading} error={error} empty={!loading && data?.items.length === 0} emptyText="Không tìm thấy sản phẩm nào" />
 
           {data && data.items.length > 0 && (
-            <div className="table-wrap" style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
+            <div className="table-wrap" style={{ overflowX: 'auto', overflowY: 'visible' }}>
               <table className="table">
                 <thead>
                   <tr style={{ height: HEADER_H }}>
@@ -248,8 +246,9 @@ export function ProductManager({ canEdit = true }: Props) {
               marginBottom: 0,
               padding: 0,
               minWidth: 0,
-              height: PANEL_HEIGHT,
-              minHeight: 420,
+              position: 'sticky',
+              top: 16,
+              maxHeight: 'calc(100vh - 32px)',
               display: 'flex',
               flexDirection: 'column',
               overflow: 'hidden',
