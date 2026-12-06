@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 import { orderService } from '../../services/order.service';
-import { paymentService } from '../../services/payment.service';
 import type { OrderDetail, OrderStatus } from '../../types/order';
 import { getErrorMessage } from '../../utils/error';
 import { ORDER_STATUS_LABEL, formatDateTime, formatVnd } from '../../utils/format';
@@ -70,20 +69,6 @@ export function OrderDetailPanel({ orderId, onChanged }: Props) {
     onChanged?.();
   };
 
-  async function handleCreateRefund() {
-    if (!order) return;
-    const remainingRefundable = order.paidAmount - order.refundedAmount;
-    const reason = window.prompt(`Nhập lý do hoàn tiền cho đơn #${order.invoiceId} (tối đa ${formatVnd(remainingRefundable)}):`) ?? '';
-    if (!reason.trim()) return;
-    try {
-      await paymentService.createRefund({ invoiceId: order.invoiceId, amount: remainingRefundable, reason });
-      window.alert('Đã tạo yêu cầu hoàn tiền thành công.');
-      done();
-    } catch (err) {
-      window.alert(getErrorMessage(err));
-    }
-  }
-
   /** Xác nhận / giao hàng: không popup; lỗi hiện ngay dưới nút, nút khóa khi đang xử lý để tránh bấm đúp. */
   async function runAction(fn: () => Promise<unknown>) {
     if (busy) return;
@@ -126,15 +111,6 @@ export function OrderDetailPanel({ orderId, onChanged }: Props) {
       </div>
       )}
       {actionError && <p className="form-error" role="alert" style={{ margin: 0 }}>{actionError}</p>}
-
-      {order.refundRequired && (
-        <div className="notice" style={{ margin: 0 }}>
-          <p style={{ margin: 0 }}>Đơn đã thu {formatVnd(order.paidAmount)} trước khi hủy. Cần tạo yêu cầu hoàn tiền.</p>
-          <button className="btn btn--danger btn--small" style={{ marginTop: 8 }} onClick={handleCreateRefund}>
-            Tạo yêu cầu hoàn tiền ({formatVnd(order.paidAmount - order.refundedAmount)})
-          </button>
-        </div>
-      )}
 
       {/* Tab Navigation */}
       <div style={{ display: 'flex', borderBottom: '1px solid #e5e7eb', gap: 16 }}>

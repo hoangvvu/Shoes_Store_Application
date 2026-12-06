@@ -1,7 +1,7 @@
 import { type FormEvent, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AuthInput } from '../components/AuthInput';
-import { LockIcon, UserIcon } from '../components/Icons';
+import { AuthInput } from '../utils/AuthInput';
+import { LockIcon, UserIcon } from '../utils/Icons';
 import { ROLE_HOME, isEmployeeRole } from '../config/roles';
 import { authService } from '../services/auth.service';
 import { useAuthStore } from '../store/useAuthStore';

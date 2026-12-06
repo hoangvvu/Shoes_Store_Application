@@ -35,11 +35,13 @@ export const MENUS: Record<EmployeeRole, MenuItem[]> = {
     { label: 'Khách hàng', path: '/sales/customers', icon: 'user' },
     { label: 'Sản phẩm', path: '/sales/products', icon: 'box' },
     { label: 'Đánh giá', path: '/sales/reviews', icon: 'star' },
+    { label: 'Báo cáo bán hàng', path: '/sales/reports', icon: 'chart' },
   ],
   WAREHOUSE: [
     { label: 'Dashboard', path: '/warehouse', icon: 'dashboard' },
     { label: 'Tồn kho', path: '/warehouse/inventory', icon: 'warehouse' },
     { label: 'Nhập kho', path: '/warehouse/receipts', icon: 'box' },
     { label: 'Nhà cung cấp', path: '/warehouse/suppliers', icon: 'truck' },
+    { label: 'Báo cáo kho', path: '/warehouse/reports', icon: 'chart' },
   ],
 };

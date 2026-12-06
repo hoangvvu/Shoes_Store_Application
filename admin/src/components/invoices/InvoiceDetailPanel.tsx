@@ -60,8 +60,6 @@ export function InvoiceDetailPanel({ invoiceId }: Props) {
   if (error) return (<div style={{ minWidth: 0 }}><p className="form-error">{error}</p></div>);
   if (!inv) return (<div style={{ minWidth: 0 }}><p className="muted">Đang tải…</p></div>);
 
-  const refunded = inv.refundedAmount;
-  const net = inv.paidAmount - refunded;
   const methods = [...new Set(inv.payments.filter((p) => p.status === 'SUCCESS').map((p) => p.methodName))].join(', ');
   const gross = inv.items.reduce((sum, i) => sum + i.salePrice * i.quantity, 0);
   const productDiscount = inv.items.reduce((sum, i) => sum + i.discountAmount, 0);
@@ -75,12 +73,6 @@ export function InvoiceDetailPanel({ invoiceId }: Props) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0 }}>
-      {refunded > 0 && (
-        <p className="notice notice--refund" style={{ margin: 0 }}>
-          Hóa đơn này đã được hoàn tiền {formatVnd(refunded)}{inv.paymentStatus === 'REFUNDED' ? ' (toàn bộ số đã thu)' : ' (một phần)'}.
-        </p>
-      )}
-
       {/* 1. Chi tiết hóa đơn */}
       <section className="card" style={{ marginBottom: 0, minWidth: 0 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 12 }}>
@@ -110,9 +102,7 @@ export function InvoiceDetailPanel({ invoiceId }: Props) {
           invoiceDiscountNote={invoiceNote}
           payable={inv.amountPayable}
           extra={[
-            { label: 'Đã thanh toán', value: formatVnd(inv.paidAmount) },
-            { label: 'Đã hoàn tiền', value: refunded > 0 ? `-${formatVnd(refunded)}` : formatVnd(0), tone: refunded > 0 ? 'refund' : undefined },
-            { label: 'Thực thu', value: formatVnd(net), tone: 'strong' },
+            { label: 'Đã thanh toán', value: formatVnd(inv.paidAmount), tone: 'strong' },
           ]}
         />
       </section>

@@ -85,24 +85,6 @@ export function OrderDetailView({ basePath, canDelete }: Props) {
     }
   }
 
-  async function handleCreateRefund() {
-    if (!order) return;
-    const remainingRefundable = order.paidAmount - order.refundedAmount;
-    const reason = window.prompt(`Nhập lý do hoàn tiền cho đơn #${order.invoiceId} (tối đa ${formatVnd(remainingRefundable)}):`) ?? '';
-    if (!reason.trim()) return;
-    try {
-      await paymentService.createRefund({
-        invoiceId: order.invoiceId,
-        amount: remainingRefundable,
-        reason,
-      });
-      window.alert('Đã tạo yêu cầu hoàn tiền thành công.');
-      void load();
-    } catch (err) {
-      window.alert(getErrorMessage(err));
-    }
-  }
-
   const done = () => {
     setAction(null);
     void load();
@@ -137,10 +119,6 @@ export function OrderDetailView({ basePath, canDelete }: Props) {
           </>
         }
       />
-
-      {order.refundRequired && (
-        <p className="notice">Đơn đã thu {formatVnd(order.paidAmount)} trước khi hủy. Cần tạo yêu cầu hoàn tiền ở module Thanh toán.</p>
-      )}
 
       <div className="grid-2">
         <section className="card">
@@ -185,13 +163,7 @@ export function OrderDetailView({ basePath, canDelete }: Props) {
           invoiceDiscountNote={invoiceNote}
           payable={order.amountPayable}
           extra={[
-            { label: 'Đã thanh toán', value: formatVnd(order.paidAmount) },
-            ...(order.refundedAmount > 0
-              ? [
-                { label: 'Đã hoàn tiền', value: `-${formatVnd(order.refundedAmount)}`, tone: 'refund' as const },
-                { label: 'Thực thu', value: formatVnd(order.paidAmount - order.refundedAmount), tone: 'strong' as const },
-              ]
-              : []),
+            { label: 'Đã thanh toán', value: formatVnd(order.paidAmount), tone: 'strong' as const },
           ]}
         />
       </section>
@@ -243,14 +215,6 @@ export function OrderDetailView({ basePath, canDelete }: Props) {
               </li>
             ))}
           </ul>
-
-          {order.refundRequired && (
-            <div style={{ marginTop: 16, paddingTop: 12, borderTop: '1px solid #e5e7eb' }}>
-              <button className="btn btn--danger btn--small" onClick={handleCreateRefund}>
-                Tạo yêu cầu hoàn tiền ({formatVnd(order.paidAmount - order.refundedAmount)})
-              </button>
-            </div>
-          )}
         </section>
         <section className="card">
           <h3>Lịch sử trạng thái</h3>

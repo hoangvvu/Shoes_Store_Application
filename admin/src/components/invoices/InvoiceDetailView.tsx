@@ -4,14 +4,14 @@ import { invoiceService } from '../../services/invoice.service';
 import type { OrderDetail } from '../../types/order';
 import { getErrorMessage } from '../../utils/error';
 import { ORDER_STATUS_LABEL, formatDateTime, formatVnd } from '../../utils/format';
-import { PAYMENT_TX_LABEL, REFUND_STATUS_LABEL, openPrintWindow } from '../../utils/order';
+import { PAYMENT_TX_LABEL, openPrintWindow } from '../../utils/order';
 import { InfoGrid, InfoItem } from '../common/InfoGrid';
 import { PageHeader } from '../common/PageHeader';
 import { RecipientCard } from '../orders/RecipientCard';
 import { AmountSummary } from '../pos/AmountSummary';
 import { CompletionBadge, PaymentBadge } from './InvoiceBadges';
 
-/** Chi tiết hóa đơn: thông tin chung, sản phẩm, thanh toán, hoàn tiền và lịch sử trạng thái. */
+/** Chi tiết hóa đơn: thông tin chung, sản phẩm, thanh toán và lịch sử trạng thái. */
 export function InvoiceDetailView({ basePath, ordersPath }: { basePath: string; ordersPath: string }) {
   const { id } = useParams();
   const invoiceId = Number(id);
@@ -42,8 +42,6 @@ export function InvoiceDetailView({ basePath, ordersPath }: { basePath: string; 
   if (error) return (<><p className="form-error">{error}</p><Link to={basePath} className="link">← Quay lại danh sách hóa đơn</Link></>);
   if (!inv) return <p className="muted">Đang tải…</p>;
 
-  const refunded = inv.refundedAmount;
-  const net = inv.paidAmount - refunded;
   const methods = [...new Set(inv.payments.filter((p) => p.status === 'SUCCESS').map((p) => p.methodName))].join(', ');
   const gross = inv.items.reduce((sum, i) => sum + i.salePrice * i.quantity, 0);
   const productDiscount = inv.items.reduce((sum, i) => sum + i.discountAmount, 0);
@@ -64,12 +62,6 @@ export function InvoiceDetailView({ basePath, ordersPath }: { basePath: string; 
           </>
         }
       />
-
-      {refunded > 0 && (
-        <p className="notice notice--refund">
-          Hóa đơn này đã được hoàn tiền {formatVnd(refunded)}{inv.paymentStatus === 'REFUNDED' ? ' (toàn bộ số đã thu)' : ' (một phần)'}.
-        </p>
-      )}
 
       <div className="grid-2">
         <section className="card">
@@ -117,45 +109,24 @@ export function InvoiceDetailView({ basePath, ordersPath }: { basePath: string; 
           invoiceDiscountNote={invoiceNote}
           payable={inv.amountPayable}
           extra={[
-            { label: 'Đã thanh toán', value: formatVnd(inv.paidAmount) },
-            { label: 'Đã hoàn tiền', value: refunded > 0 ? `-${formatVnd(refunded)}` : formatVnd(0), tone: refunded > 0 ? 'refund' : undefined },
-            { label: 'Thực thu', value: formatVnd(net), tone: 'strong' },
+            { label: 'Đã thanh toán', value: formatVnd(inv.paidAmount), tone: 'strong' },
           ]}
         />
       </section>
 
-      <div className="grid-2">
-        <section className="card">
-          <h3>Giao dịch thanh toán</h3>
-          {inv.payments.length === 0 && <p className="muted">Chưa có giao dịch.</p>}
-          <ul className="plain-list">
-            {inv.payments.map((p) => (
-              <li key={p.paymentId}>
-                <strong>{p.methodName}</strong> · {formatVnd(p.amount)} · {PAYMENT_TX_LABEL[p.status]}
-                {p.paidAt && <span className="muted"> ({formatDateTime(p.paidAt)})</span>}
-                {p.transactionCode && <div className="muted">Mã giao dịch: {p.transactionCode}</div>}
-              </li>
-            ))}
-          </ul>
-        </section>
-        <section className="card">
-          <h3>Hoàn tiền</h3>
-          {inv.refunds.length === 0 && <p className="muted">Hóa đơn chưa có giao dịch hoàn tiền.</p>}
-          <ul className="plain-list">
-            {inv.refunds.map((r) => (
-              <li key={r.refundId}>
-                <strong>{r.methodName}</strong> · <span className="amount-refund">-{formatVnd(r.amount)}</span> · {REFUND_STATUS_LABEL[r.status] ?? r.status}
-                <div className="muted">
-                  {r.completedAt ? `Hoàn lúc ${formatDateTime(r.completedAt)}` : `Yêu cầu lúc ${formatDateTime(r.requestedAt)}`}
-                  {r.processedByName ? ` · ${r.processedByName}` : ''}
-                </div>
-                <div>Lý do: {r.reason}</div>
-                {r.transactionCode && <div className="muted">Mã giao dịch: {r.transactionCode}</div>}
-              </li>
-            ))}
-          </ul>
-        </section>
-      </div>
+      <section className="card">
+        <h3>Giao dịch thanh toán</h3>
+        {inv.payments.length === 0 && <p className="muted">Chưa có giao dịch.</p>}
+        <ul className="plain-list">
+          {inv.payments.map((p) => (
+            <li key={p.paymentId}>
+              <strong>{p.methodName}</strong> · {formatVnd(p.amount)} · {PAYMENT_TX_LABEL[p.status]}
+              {p.paidAt && <span className="muted"> ({formatDateTime(p.paidAt)})</span>}
+              {p.transactionCode && <div className="muted">Mã giao dịch: {p.transactionCode}</div>}
+            </li>
+          ))}
+        </ul>
+      </section>
 
       <section className="card">
         <h3>Lịch sử trạng thái</h3>
