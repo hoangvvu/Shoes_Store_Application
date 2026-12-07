@@ -466,22 +466,13 @@ export const reportRepository = {
       const years = [year - 2, year - 1, year];
       const [y1, y2, y3] = years;
 
-      const [revRes, refRes, expRes] = await Promise.all([
+      const [revRes, expRes] = await Promise.all([
         query<{ y: number; val: number }>(
           `SELECT YEAR(i.invoice_date) AS y, ISNULL(SUM(i.amount_payable), 0) AS val
            FROM invoices i
            WHERE i.order_status = 'DELIVERED' AND i.is_deleted = 0
              AND YEAR(i.invoice_date) IN (@y1, @y2, @y3)
            GROUP BY YEAR(i.invoice_date)`,
-          { y1: [sql.Int, y1], y2: [sql.Int, y2], y3: [sql.Int, y3] },
-          exec,
-        ),
-        query<{ y: number; val: number }>(
-          `SELECT YEAR(r.completed_at) AS y, ISNULL(SUM(r.amount), 0) AS val
-           FROM refunds r
-           WHERE r.status = 'SUCCESS' AND r.is_deleted = 0
-             AND YEAR(r.completed_at) IN (@y1, @y2, @y3)
-           GROUP BY YEAR(r.completed_at)`,
           { y1: [sql.Int, y1], y2: [sql.Int, y2], y3: [sql.Int, y3] },
           exec,
         ),
@@ -497,10 +488,9 @@ export const reportRepository = {
       ]);
 
       const revMap = new Map(revRes.recordset.map((r) => [r.y, Number(r.val)]));
-      const refMap = new Map(refRes.recordset.map((r) => [r.y, Number(r.val)]));
       const expMap = new Map(expRes.recordset.map((r) => [r.y, Number(r.val)]));
 
-      const revValues = years.map((y) => (revMap.get(y) ?? 0) - (refMap.get(y) ?? 0));
+      const revValues = years.map((y) => revMap.get(y) ?? 0);
       const expValues = years.map((y) => expMap.get(y) ?? 0);
 
       return {
