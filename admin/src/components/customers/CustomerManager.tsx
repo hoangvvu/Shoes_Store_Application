@@ -63,14 +63,6 @@ export function CustomerManager({ canDelete }: Props) {
     }
   }
 
-  async function openEdit(id: number) {
-    try {
-      setModal({ customer: await customerService.get(id) });
-    } catch (err) {
-      window.alert(getErrorMessage(err));
-    }
-  }
-
   return (
     <>
       <div className="list-actions"><button className="btn btn--primary" onClick={() => setModal({})}>+ Thêm khách tại quầy</button></div>

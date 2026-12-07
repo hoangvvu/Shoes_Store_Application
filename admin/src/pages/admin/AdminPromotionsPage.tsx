@@ -479,51 +479,6 @@ export default function AdminPromotionsPage() {
     }
   };
 
-  // Subform 1: Sản phẩm (hỗ trợ giảm % kèm tối đa + giảm theo tiền)
-  const handleAddProduct = async () => {
-    if (!detailData || !selectedProductId) return;
-    const currentList = detailData.products || [];
-    if (currentList.some((p) => p.productId === selectedProductId)) {
-      alert('Sản phẩm này đã có trong chương trình!');
-      return;
-    }
-    if (productDiscountType === 'PERCENT' && (productDiscountPct <= 0 || productDiscountPct > 100)) {
-      alert('Phần trăm giảm phải từ 1% đến 100%');
-      return;
-    }
-    if (productDiscountType === 'FIXED' && productFixedAmount <= 0) {
-      alert('Số tiền giảm phải lớn hơn 0');
-      return;
-    }
-
-    const updated: SyncPromotionProductInput[] = [
-      ...currentList.map((p) => ({
-        productId: p.productId,
-        discountType: p.discountType,
-        discountPercent: p.discountPercent,
-        discountAmount: p.discountAmount,
-        maxDiscountAmount: p.maxDiscountAmount,
-      })),
-      {
-        productId: Number(selectedProductId),
-        discountType: productDiscountType,
-        discountPercent: productDiscountType === 'PERCENT' ? Number(productDiscountPct) : 0,
-        discountAmount: productDiscountType === 'FIXED' ? Number(productFixedAmount) : null,
-        maxDiscountAmount:
-          productDiscountType === 'PERCENT' && productMaxDiscount !== '' ? Number(productMaxDiscount) : null,
-      },
-    ];
-    try {
-      await promotionService.syncProducts(detailData.promotion.promotionId, updated);
-      setSelectedProductId('');
-      setProductSearchQuery('');
-      setProductDropdownOpen(false);
-      await reloadDetail(detailData.promotion.promotionId);
-    } catch (err: any) {
-      alert(err.response?.data?.message || 'Thêm sản phẩm thất bại');
-    }
-  };
-
   const handleRemoveProduct = async (productId: number) => {
     if (!detailData) return;
     const updated: SyncPromotionProductInput[] = (detailData.products || [])
@@ -722,10 +677,6 @@ export default function AdminPromotionsPage() {
 
     return () => clearTimeout(timer);
   }, [productSearchQuery, productDropdownOpen, selectedProductId]);
-
-  const selectedProductObj = selectedProductId
-    ? allProducts.find((p) => p.productId === Number(selectedProductId)) ?? null
-    : null;
 
   const existingProductIds = new Set((detailData?.products || []).map((p) => p.productId));
 
