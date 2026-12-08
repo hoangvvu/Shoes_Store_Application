@@ -148,6 +148,8 @@ export interface PosPreviewLine {
 export interface PosPreview {
   items: PosPreviewLine[];
   totalAmount: number;
+  hasProductPromo?: boolean;
+  promoNote?: string | null;
   invoiceDiscountPercent: number;
   invoiceDiscountSource: 'VOUCHER' | 'TIER' | null;
   discountAmount: number;

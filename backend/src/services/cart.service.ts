@@ -1,6 +1,7 @@
 import { withTransaction } from '../config/database';
 import { AppError } from '../errors/AppError';
 import { cartRepository, type Availability, type CartItemRow } from '../repositories/cart.repository';
+import { orderPromotionRepository } from '../repositories/orderPromotion.repository';
 import type { AuthUser } from '../types/express';
 import { setActor } from '../utils/session';
 import { isDuplicateKey } from '../utils/sqlError';
@@ -21,10 +22,16 @@ const issueOf = (i: CartItemRow) => (i.availability === 'OK' ? null : MESSAGES[i
 
 export interface CartView {
   cartId: number | null;
-  items: (CartItemRow & { lineTotal: number; message: string | null })[];
+  items: (CartItemRow & {
+    salePrice: number;
+    discountPercent: number;
+    lineDiscount: number;
+    lineTotal: number;
+    message: string | null;
+  })[];
   lineCount: number;
   totalQuantity: number;
-  /** Tạm tính theo giá hiện hành; không tính dòng UNAVAILABLE / OUT_OF_STOCK (không mua được). */
+  /** Tạm tính theo giá sau khuyến mãi sản phẩm (nếu có); không tính dòng UNAVAILABLE / OUT_OF_STOCK. */
   subtotal: number;
   /** Có thể sang bước thanh toán: giỏ không rỗng và mọi dòng đều OK. */
   canCheckout: boolean;
@@ -32,7 +39,27 @@ export interface CartView {
 
 async function buildCart(cartId: number | null): Promise<CartView> {
   const rows = cartId ? await cartRepository.listItems(cartId) : [];
-  const items = rows.map((r) => ({ ...r, lineTotal: r.unitPrice * r.quantity, message: issueOf(r) }));
+  const uniqueProducts = new Map<number, number>();
+  for (const r of rows) uniqueProducts.set(r.productId, r.unitPrice);
+  const bestDiscounts = await orderPromotionRepository.bestProductDiscounts(
+    [...uniqueProducts.entries()].map(([productId, unitPrice]) => ({ productId, unitPrice })),
+  );
+
+  const items = rows.map((r) => {
+    const best = bestDiscounts.get(r.productId);
+    const unitDiscount = best?.unitDiscount ?? 0;
+    const salePrice = Math.max(0, r.unitPrice - unitDiscount);
+    const lineGross = r.unitPrice * r.quantity;
+    const lineDiscount = Math.min(lineGross, unitDiscount * r.quantity);
+    return {
+      ...r,
+      salePrice,
+      discountPercent: best?.effectivePercent ?? 0,
+      lineDiscount,
+      lineTotal: lineGross - lineDiscount,
+      message: issueOf(r),
+    };
+  });
   const buyable = items.filter((i) => i.availability === 'OK' || i.availability === 'INSUFFICIENT_STOCK');
   return {
     cartId,

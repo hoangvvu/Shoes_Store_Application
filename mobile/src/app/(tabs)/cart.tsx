@@ -222,7 +222,18 @@ export default function CartScreen() {
 
                 {/* Price and Stepper Row */}
                 <View style={styles.bottomRow}>
-                  <Text style={styles.price}>{formatVnd(item.unitPrice)}</Text>
+                  <View>
+                    <Text style={styles.price}>
+                      {formatVnd(
+                        item.salePrice != null && item.salePrice < item.unitPrice ? item.salePrice : item.unitPrice,
+                      )}
+                    </Text>
+                    {item.salePrice != null && item.salePrice < item.unitPrice && (
+                      <Text style={{ fontSize: 12, color: colors.textMuted, textDecorationLine: 'line-through' }}>
+                        {formatVnd(item.unitPrice)}
+                      </Text>
+                    )}
+                  </View>
 
                   <View style={styles.stepper}>
                     <TouchableOpacity

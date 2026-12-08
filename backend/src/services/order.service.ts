@@ -18,9 +18,9 @@ import { renderOrderHtml } from './orderPrint.service';
 import {
   VOUCHER_MESSAGE,
   calculateVoucherDiscountAmount,
-  computeInvoiceDiscount,
   formatVoucherAppliedMessage,
   priceLines,
+  resolveOrderPricing,
   type PricedLine,
 } from './pricing.service';
 
@@ -55,7 +55,7 @@ const joinAddress = (a: { streetDetail: string; ward: string; district: string; 
 const stateError = (status: OrderStatus, action: string) =>
   AppError.conflict(`Đơn đang ở trạng thái "${ORDER_STATUS_LABEL[status]}", không thể ${action}`, 'INVALID_ORDER_STATE');
 
-/** Ghi các dòng chi tiết + giảm giá hóa đơn theo đúng thứ tự: chi tiết trước, giảm giá hóa đơn sau. */
+/** Ghi các dòng chi tiết + giảm giá hóa đơn theo đúng quy tắc chỉ áp dụng 1 khuyến mãi cao nhất (không cộng dồn). */
 async function writeLinesAndDiscount(
   tx: Parameters<typeof orderRepository.insertDetail>[2],
   invoiceId: number,
@@ -63,15 +63,8 @@ async function writeLinesAndDiscount(
   voucherCode: string | undefined,
   { strictVoucher, customerId }: { strictVoucher: boolean; customerId?: number | null },
 ) {
-  for (const l of priced) {
-    await orderRepository.insertDetail(
-      invoiceId,
-      { variantId: l.variantId, quantity: l.quantity, salePrice: l.unitPrice, discountAmount: l.lineDiscount },
-      tx,
-    ); // trigger tự cộng total_amount
-  }
-  const total = await orderRepository.getTotal(invoiceId, tx);
-  const disc = await computeInvoiceDiscount(total, voucherCode, customerId, tx);
+  const resolved = await resolveOrderPricing(priced, voucherCode, customerId, tx);
+  const disc = resolved.discount;
   if (
     strictVoucher &&
     voucherCode &&
@@ -82,6 +75,15 @@ async function writeLinesAndDiscount(
       disc.voucherStatus === 'ALREADY_USED' ? 'VOUCHER_ALREADY_USED' : 'VOUCHER_INVALID',
     );
   }
+
+  for (const l of resolved.items) {
+    await orderRepository.insertDetail(
+      invoiceId,
+      { variantId: l.variantId, quantity: l.quantity, salePrice: l.unitPrice, discountAmount: l.lineDiscount },
+      tx,
+    ); // trigger tự cộng total_amount
+  }
+  const total = await orderRepository.getTotal(invoiceId, tx);
   if (disc.voucherCode && !(await orderPromotionRepository.consumeVoucher(disc.voucherCode, tx))) {
     throw AppError.conflict(VOUCHER_MESSAGE.EXHAUSTED, 'VOUCHER_EXHAUSTED'); // vừa có người dùng hết lượt
   }
@@ -103,9 +105,9 @@ export const orderService = {
     const cartItems = cartId ? await cartRepository.listItems(cartId) : [];
     const usable = cartItems.filter((i) => i.availability !== 'UNAVAILABLE');
     const { priced } = await priceLines(usable.map((i) => ({ variantId: i.variantId, quantity: i.quantity })));
-
-    const total = priced.reduce((s, l) => s + l.lineTotal, 0);
-    const disc = await computeInvoiceDiscount(total, voucherCode, customerId);
+    const resolved = await resolveOrderPricing(priced, voucherCode, customerId);
+    const disc = resolved.discount;
+    const total = resolved.totalAmount;
     const voucherMsg =
       disc.voucherStatus === 'OK' && disc.voucherDetail
         ? formatVoucherAppliedMessage(
@@ -120,24 +122,26 @@ export const orderService = {
         : VOUCHER_MESSAGE[disc.voucherStatus];
     const issues = [
       ...cartItems.filter((i) => i.availability === 'UNAVAILABLE').map((i) => ({ variantId: i.variantId, productName: i.productName, availability: i.availability, message: 'Sản phẩm không còn kinh doanh, sẽ bị bỏ khỏi đơn' })),
-      ...priced
+      ...resolved.items
         .filter((l) => l.stockQuantity < l.quantity)
         .map((l) => ({ variantId: l.variantId, productName: l.productName, availability: l.stockQuantity === 0 ? 'OUT_OF_STOCK' : 'INSUFFICIENT_STOCK', message: l.stockQuantity === 0 ? 'Sản phẩm đã hết hàng' : `Kho chỉ còn ${l.stockQuantity} sản phẩm` })),
     ];
     return {
-      items: priced.map((l) => ({
+      items: resolved.items.map((l) => ({
         variantId: l.variantId, productId: l.productId, productName: l.productName, imageUrl: l.imageUrl, sku: l.sku,
         sizeLabel: l.sizeLabel, colorName: l.colorName, quantity: l.quantity, unitPrice: l.unitPrice,
         discountPercent: l.discountPercent, lineDiscount: l.lineDiscount, lineTotal: l.lineTotal,
       })),
       totalAmount: total,
+      hasProductPromo: resolved.hasProductPromo,
+      promoNote: resolved.promoNote,
       invoiceDiscountPercent: disc.percent,
       invoiceDiscountSource: disc.source,
       discountAmount: disc.amount,
-      amountPayable: total - disc.amount,
+      amountPayable: resolved.amountPayable,
       voucher: voucherCode ? { code: voucherCode, status: disc.voucherStatus, message: voucherMsg } : null,
       issues,
-      canPlaceOrder: priced.length > 0 && issues.every((i) => i.availability === 'UNAVAILABLE'),
+      canPlaceOrder: resolved.items.length > 0 && issues.every((i) => i.availability === 'UNAVAILABLE'),
     };
   },
 
@@ -427,22 +431,21 @@ export const orderService = {
       }
       const total = await orderRepository.getTotal(id, tx);
 
-      // Voucher đã giữ lượt: giữ nguyên nếu vẫn là mức giảm (VNĐ) cao nhất, ngược lại hoàn lượt và dùng mức theo tổng tiền.
-      const tier = await orderPromotionRepository.bestInvoiceTier(total, tx);
+      // Giữ nguyên voucher đã áp nếu đơn có voucher (không cộng dồn bậc hóa đơn); ngược lại áp bậc hóa đơn tốt nhất trên total.
       const keep = row.voucherCode ? await orderPromotionRepository.findVoucherAny(row.voucherCode, tx) : null;
-      const tierAmount = tier?.computedAmount ?? 0;
       const keepAmount = keep ? calculateVoucherDiscountAmount(total, keep) : 0;
       let discountAmount = 0;
       let promotionId: number | null = null;
       let voucherCode: string | null = null;
-      if (keep && keepAmount > 0 && keepAmount >= tierAmount) {
+      if (keep && keepAmount > 0) {
         discountAmount = keepAmount;
         promotionId = keep.promotionId;
         voucherCode = row.voucherCode;
       } else {
         if (row.voucherCode) await orderPromotionRepository.releaseVoucher(row.voucherCode, tx);
-        if (tier && tierAmount > 0) {
-          discountAmount = tierAmount;
+        const tier = await orderPromotionRepository.bestInvoiceTier(total, tx);
+        if (tier && tier.computedAmount > 0) {
+          discountAmount = tier.computedAmount;
           promotionId = tier.promotionId;
         }
       }
@@ -484,11 +487,12 @@ export const orderService = {
 
   /* ===================== POS ===================== */
 
-  /** Xem trước giỏ POS: giá, khuyến mãi sản phẩm, giảm giá hóa đơn/voucher, cảnh báo tồn kho; không ghi gì vào CSDL. */
+  /** Xem trước giỏ POS: giá, khuyến mãi sản phẩm, giảm giá hóa đơn/voucher (chỉ 1 loại cao nhất), cảnh báo tồn kho. */
   async previewPos(input: PosPreviewInput) {
     const { priced, unavailable } = await priceLines(input.items);
-    const total = priced.reduce((sum, l) => sum + l.lineTotal, 0);
-    const disc = await computeInvoiceDiscount(total, input.voucherCode, input.customerId ?? null);
+    const resolved = await resolveOrderPricing(priced, input.voucherCode, input.customerId ?? null);
+    const disc = resolved.discount;
+    const total = resolved.totalAmount;
     const voucherMsg =
       disc.voucherStatus === 'OK' && disc.voucherDetail
         ? formatVoucherAppliedMessage(
@@ -503,7 +507,7 @@ export const orderService = {
         : VOUCHER_MESSAGE[disc.voucherStatus];
     const issues = [
       ...unavailable.map((u) => ({ variantId: u.variantId, productName: null as string | null, availability: 'UNAVAILABLE', message: 'Sản phẩm không tồn tại hoặc đã ngừng kinh doanh' })),
-      ...priced
+      ...resolved.items
         .filter((l) => l.stockQuantity < l.quantity)
         .map((l) => ({
           variantId: l.variantId, productName: l.productName,
@@ -512,20 +516,22 @@ export const orderService = {
         })),
     ];
     return {
-      items: priced.map((l) => ({
+      items: resolved.items.map((l) => ({
         variantId: l.variantId, productId: l.productId, productName: l.productName, imageUrl: l.imageUrl, sku: l.sku,
         sizeLabel: l.sizeLabel, colorName: l.colorName, quantity: l.quantity, unitPrice: l.unitPrice,
         discountPercent: l.discountPercent, lineDiscount: l.lineDiscount, lineTotal: l.lineTotal, stockQuantity: l.stockQuantity,
       })),
       totalAmount: total,
+      hasProductPromo: resolved.hasProductPromo,
+      promoNote: resolved.promoNote,
       invoiceDiscountPercent: disc.percent,
       invoiceDiscountSource: disc.source,
       discountAmount: disc.amount,
-      amountPayable: total - disc.amount,
+      amountPayable: resolved.amountPayable,
       voucher: input.voucherCode ? { code: input.voucherCode, status: disc.voucherStatus, message: voucherMsg } : null,
       issues,
       canCheckout:
-        priced.length > 0 &&
+        resolved.items.length > 0 &&
         issues.length === 0 &&
         !(
           input.voucherCode &&

@@ -10,6 +10,9 @@ export interface CartItem {
   colorName: string;
   quantity: number;
   unitPrice: number;
+  salePrice?: number;
+  discountPercent?: number;
+  lineDiscount?: number;
   stockQuantity: number;
   availability: Availability;
   lineTotal: number;

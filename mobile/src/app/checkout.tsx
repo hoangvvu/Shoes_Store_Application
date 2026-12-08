@@ -159,6 +159,21 @@ export default function CheckoutScreen() {
     };
   }, [revalidateSession]);
 
+  async function clearVoucher() {
+    setApplying(true);
+    try {
+      appliedVoucherRef.current = '';
+      voucherDateRef.current = '';
+      setAppliedVoucher('');
+      setVoucherInput('');
+      setPreview(await orderService.preview(undefined));
+    } catch (e) {
+      Alert.alert('Lỗi', getErrorMessage(e));
+    } finally {
+      setApplying(false);
+    }
+  }
+
   async function applyVoucher() {
     const code = voucherInput.trim().toUpperCase();
     setApplying(true);
@@ -198,6 +213,7 @@ export default function CheckoutScreen() {
     (preview.voucher.status === 'NOT_FOUND' ||
       preview.voucher.status === 'EXHAUSTED' ||
       preview.voucher.status === 'ALREADY_USED');
+  const voucherIsApplied = Boolean(appliedVoucher && voucherInput.trim().toUpperCase() === appliedVoucher && !voucherBad);
   const canPlace = !!preview?.canPlaceOrder && !!addressId && !voucherBad;
   const selectedAddress = addresses.find((a) => a.addressId === addressId);
 
@@ -322,14 +338,32 @@ export default function CheckoutScreen() {
 
               <Text style={styles.h2}>Mã giảm giá</Text>
               <View style={styles.voucherRow}>
-                <TextInput style={styles.input} placeholder="Nhập mã voucher" placeholderTextColor={colors.textMuted} autoCapitalize="characters" value={voucherInput} onChangeText={setVoucherInput} />
-                <Pressable style={styles.applyBtn} onPress={applyVoucher} disabled={applying}>
-                  {applying ? <ActivityIndicator color={colors.white} /> : <Text style={styles.applyText}>Áp dụng</Text>}
-                </Pressable>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Nhập mã voucher"
+                  placeholderTextColor={colors.textMuted}
+                  autoCapitalize="characters"
+                  value={voucherInput}
+                  onChangeText={setVoucherInput}
+                />
+                {voucherIsApplied ? (
+                  <Pressable
+                    style={[styles.applyBtn, { backgroundColor: colors.danger }]}
+                    onPress={clearVoucher}
+                    disabled={applying}
+                  >
+                    {applying ? <ActivityIndicator color={colors.white} /> : <Text style={styles.applyText}>Bỏ áp dụng</Text>}
+                  </Pressable>
+                ) : (
+                  <Pressable style={styles.applyBtn} onPress={applyVoucher} disabled={applying}>
+                    {applying ? <ActivityIndicator color={colors.white} /> : <Text style={styles.applyText}>Áp dụng</Text>}
+                  </Pressable>
+                )}
               </View>
               {!!preview.voucher && preview.voucher.status !== 'NONE' && (
                 <Text style={voucherBad ? styles.error : styles.ok}>{preview.voucher.message}</Text>
               )}
+              {!!preview.promoNote && <Text style={[styles.error, { color: '#b45309' }]}>{preview.promoNote}</Text>}
 
               <Text style={styles.h2}>Ghi chú</Text>
               <TextInput style={[styles.input, { minHeight: 70, textAlignVertical: 'top' }]} placeholder="Ghi chú cho cửa hàng (không bắt buộc)" placeholderTextColor={colors.textMuted} value={note} onChangeText={setNote} multiline maxLength={500} />
@@ -340,14 +374,27 @@ export default function CheckoutScreen() {
                   <View style={{ flex: 1 }}>
                     <Text style={styles.bold} numberOfLines={2}>{i.productName}</Text>
                     <Text style={styles.muted}>Size {i.sizeLabel} · {i.colorName} · SL {i.quantity}</Text>
-                    {i.discountPercent > 0 && <Text style={styles.ok}>Giảm {i.discountPercent}%</Text>}
+                    {i.lineDiscount > 0 && (
+                      <Text style={styles.ok}>
+                        Giảm {formatVnd(i.lineDiscount)}{i.discountPercent > 0 ? ` (-${i.discountPercent}%)` : ''}
+                      </Text>
+                    )}
                   </View>
                   <Text style={styles.bold}>{formatVnd(i.lineTotal)}</Text>
                 </View>
               ))}
               <View style={styles.totals}>
                 <Row label="Tổng tiền hàng" value={formatVnd(preview.totalAmount)} />
-                <Row label={`Giảm giá hóa đơn${preview.invoiceDiscountPercent ? ` (${preview.invoiceDiscountPercent}%)` : ''}`} value={`-${formatVnd(preview.discountAmount)}`} />
+                <Row
+                  label={
+                    preview.invoiceDiscountSource === 'VOUCHER'
+                      ? `Giảm giá voucher${preview.invoiceDiscountPercent ? ` (${preview.invoiceDiscountPercent}%)` : ''}`
+                      : preview.invoiceDiscountSource === 'TIER'
+                        ? `Giảm giá hóa đơn${preview.invoiceDiscountPercent ? ` (${preview.invoiceDiscountPercent}%)` : ''}`
+                        : 'Giảm giá hóa đơn'
+                  }
+                  value={`-${formatVnd(preview.discountAmount)}`}
+                />
                 <Row label="Phải trả" value={formatVnd(preview.amountPayable)} big />
               </View>
             </ScrollView>
