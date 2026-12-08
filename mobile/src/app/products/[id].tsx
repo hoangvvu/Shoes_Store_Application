@@ -128,6 +128,18 @@ export default function ProductDetailScreen() {
     );
   }, [product, selectedSize, selectedColor]);
 
+  // Giá sau giảm (finalPrice) nếu có và thấp hơn giá gốc (currentPrice)
+  const hasDiscount =
+    !!product &&
+    product.finalPrice != null &&
+    product.finalPrice > 0 &&
+    product.finalPrice < product.currentPrice;
+  const displayPrice = product ? (hasDiscount ? product.finalPrice! : product.currentPrice) : 0;
+  const discountPercent =
+    product && hasDiscount
+      ? Math.round(((product.currentPrice - product.finalPrice!) / product.currentPrice) * 100)
+      : 0;
+
   const maxStock = currentVariant ? currentVariant.stockQuantity : 0;
   const isOutOfStock = !currentVariant || maxStock <= 0;
 
@@ -182,7 +194,7 @@ export default function ProductDetailScreen() {
     Share.share({
       title: product.productName,
       message: `Khám phá ngay "${product.productName}" trên ShoeStore với giá ưu đãi ${formatVnd(
-        product.currentPrice,
+        displayPrice,
       )}!`,
     }).catch(() => {});
   }
@@ -383,15 +395,14 @@ export default function ProductDetailScreen() {
           {/* Price & Rating Row */}
           <View style={styles.priceRow}>
             <View style={styles.priceContainer}>
-              <Text style={styles.mainPrice}>
-                {formatVnd(
-                  product.finalPrice != null && product.finalPrice < product.currentPrice
-                    ? product.finalPrice
-                    : product.currentPrice,
-                )}
-              </Text>
-              {product.finalPrice != null && product.finalPrice < product.currentPrice && (
+              <Text style={styles.mainPrice}>{formatVnd(displayPrice)}</Text>
+              {hasDiscount && (
                 <Text style={styles.strikePrice}>{formatVnd(product.currentPrice)}</Text>
+              )}
+              {hasDiscount && discountPercent > 0 && (
+                <View style={styles.discountBadge}>
+                  <Text style={styles.discountBadgeText}>-{discountPercent}%</Text>
+                </View>
               )}
             </View>
 
@@ -906,11 +917,25 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 8,
   },
   priceContainer: {
     flexDirection: 'row',
-    alignItems: 'baseline',
+    alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 8,
+  },
+  discountBadge: {
+    backgroundColor: colors.danger,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  discountBadgeText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#FFFFFF',
   },
   mainPrice: {
     fontSize: 24,

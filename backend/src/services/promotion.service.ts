@@ -11,9 +11,9 @@ import {
   type PromotionVoucherItem,
 } from '../repositories/promotion.repository';
 import type { AuthUser } from '../types/express';
+import { invalidateAfter } from './cache.service';
 import { notificationService } from './notification.service';
 import type { DiscountType, VoucherDiscountType } from '../types/orderPromotion.types';
-import { invalidateAfter } from './cache.service';
 import { calculateVoucherDiscountAmount, formatVoucherAppliedMessage } from './pricing.service';
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -382,7 +382,9 @@ export const promotionService = {
   },
 };
 
-// Xóa cache sản phẩm ngay khi Admin thêm/sửa/bật-tắt/xóa chương trình hoặc gán sản phẩm khuyến mãi
+// Giá giảm của sản phẩm (finalPrice/discountPercent trong GET /products) được tính từ các bảng khuyến mãi
+// và bị cache trong namespace 'products'. Mọi thao tác làm đổi giá giảm phải xóa cache này,
+// nếu không danh sách sản phẩm sẽ hiển thị giá cũ cho tới khi cache hết hạn (TTL).
 invalidateAfter(promotionService, {
   createPromotion: ['products'],
   updatePromotion: ['products'],

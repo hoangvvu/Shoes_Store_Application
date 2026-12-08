@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import {
   type ComponentRef,
   useCallback,
@@ -10,6 +10,7 @@ import {
 } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Dimensions,
   Image,
   Keyboard,
@@ -39,6 +40,14 @@ import { formatVnd } from '@/utils/format';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const BANNER_WIDTH = SCREEN_WIDTH - 32;
+// Chu kỳ tự tải lại sản phẩm/giá khi đang ở trang chủ (giống màn Thông báo)
+const POLL_MS = 5_000;
+// Request quá lâu coi như treo, cho phép tải lại để polling không bị kẹt
+const STUCK_MS = 10_000;
+// Nếu API danh sách không trả sẵn giá giảm thì phải gọi chi tiết từng SP (nặng) -> giãn chu kỳ
+const SLOW_POLL_MS = 15_000;
+// Banner ít đổi nên không cần tải mỗi 5 giây
+const BANNER_POLL_MS = 30_000;
 
 type HomeGroupKey = 'all' | 'best_seller' | 'newest' | 'discount';
 
@@ -108,6 +117,10 @@ export default function HomeScreen() {
   const unreadCount = useUnreadBadge();
 
   const bannerScrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const inFlightRef = useRef(0); // thời điểm bắt đầu request sản phẩm đang chạy (0 = rảnh)
+  const lastRunRef = useRef(0); // lần tải sản phẩm gần nhất (dùng để giãn chu kỳ khi cần)
+  const needsDetailRef = useRef(false); // list không có sẵn discountPercent -> tải chậm hơn
+  const lastBannerRef = useRef(0);
 
   const fetchUnread = useCallback(() => {
     void useNotificationStore.getState().refresh();
@@ -123,6 +136,12 @@ export default function HomeScreen() {
   }, []);
 
   const loadProducts = useCallback(async () => {
+    // Đang có request chạy (và chưa bị coi là treo) -> bỏ qua, tránh chồng request
+    if (inFlightRef.current && Date.now() - inFlightRef.current < STUCK_MS) {
+      setRefreshing(false);
+      return;
+    }
+    inFlightRef.current = Date.now();
     try {
       const res = await productService.list({
         page: 1,
@@ -130,7 +149,8 @@ export default function HomeScreen() {
       });
       let items = res.items;
 
-      if (items.length > 0 && items[0].discountPercent === undefined) {
+      needsDetailRef.current = items.length > 0 && items[0].discountPercent === undefined;
+      if (needsDetailRef.current) {
         items = await Promise.all(
           items.map(async (it) => {
             try {
@@ -154,10 +174,13 @@ export default function HomeScreen() {
         );
       }
 
-      setProducts(items);
+      // Chỉ cập nhật state khi dữ liệu thực sự đổi -> không render lại/nháy mỗi 5 giây
+      setProducts((prev) => (JSON.stringify(prev) === JSON.stringify(items) ? prev : items));
     } catch {
       // Ignore network errors
     } finally {
+      inFlightRef.current = 0;
+      lastRunRef.current = Date.now();
       setLoading(false);
       setRefreshing(false);
     }
@@ -166,9 +189,36 @@ export default function HomeScreen() {
   useEffect(() => {
     ensureFavoritesLoaded().catch(() => {});
     fetchUnread();
-    loadBanners();
-    loadProducts();
-  }, [ensureFavoritesLoaded, fetchUnread, loadBanners, loadProducts]);
+  }, [ensureFavoritesLoaded, fetchUnread]);
+
+  // Tự động cập nhật giá/khuyến mãi (cùng cơ chế với màn Thông báo):
+  //  - tải ngay khi focus, tải định kỳ mỗi POLL_MS (im lặng, không hiện loading)
+  //  - tải lại khi app quay về từ nền
+  useFocusEffect(
+    useCallback(() => {
+      const tick = (force = false) => {
+        const interval = needsDetailRef.current ? SLOW_POLL_MS : POLL_MS;
+        if (!force && Date.now() - lastRunRef.current < interval - 500) return;
+        void loadProducts();
+        if (force || Date.now() - lastBannerRef.current >= BANNER_POLL_MS) {
+          lastBannerRef.current = Date.now();
+          void loadBanners();
+        }
+      };
+
+      tick(true);
+      const timer = setInterval(() => {
+        if (AppState.currentState === 'active') tick();
+      }, POLL_MS);
+      const sub = AppState.addEventListener('change', (state) => {
+        if (state === 'active') tick(true);
+      });
+      return () => {
+        clearInterval(timer);
+        sub.remove();
+      };
+    }, [loadProducts, loadBanners]),
+  );
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);

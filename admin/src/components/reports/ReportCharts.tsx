@@ -32,6 +32,61 @@ function shortPersonName(fullName: string): string {
   return parts.slice(-2).join(' ');
 }
 
+/** Tách tên sản phẩm thành nhiều dòng (theo từ), tối đa maxLines dòng, mỗi dòng tối đa maxChars ký tự. */
+function wrapProductName(name: string, maxChars = 12, maxLines = 3): string[] {
+  const words = name.trim().split(/\s+/).flatMap((w) => {
+    const parts: string[] = [];
+    for (let i = 0; i < w.length; i += maxChars) parts.push(w.slice(i, i + maxChars));
+    return parts;
+  });
+  const lines: string[] = [];
+  let cur = '';
+  for (const w of words) {
+    if (!cur) cur = w;
+    else if (`${cur} ${w}`.length <= maxChars) cur = `${cur} ${w}`;
+    else {
+      lines.push(cur);
+      cur = w;
+    }
+  }
+  if (cur) lines.push(cur);
+  if (lines.length > maxLines) {
+    const kept = lines.slice(0, maxLines);
+    const last = kept[maxLines - 1];
+    kept[maxLines - 1] = `${last.slice(0, Math.max(0, maxChars - 1))}…`;
+    return kept;
+  }
+  return lines;
+}
+
+/** Tick trục X: chữ thẳng, xuống dòng, canh giữa dưới mỗi cột. */
+function WrappedProductTick(props: {
+  x?: number;
+  y?: number;
+  payload?: { value: string };
+}) {
+  const { x = 0, y = 0, payload } = props;
+  const lines = wrapProductName(String(payload?.value ?? ''));
+  return (
+    <g transform={`translate(${x},${y})`}>
+      {lines.map((line, i) => (
+        <text
+          key={i}
+          x={0}
+          y={0}
+          dy={14 + i * 13}
+          textAnchor="middle"
+          fill="#334155"
+          fontSize={11}
+          fontWeight={600}
+        >
+          {line}
+        </text>
+      ))}
+    </g>
+  );
+}
+
 function shortProductName(name: string, maxLen = 16): string {
   const clean = name.trim();
   if (clean.length <= maxLen) return clean;
@@ -270,15 +325,14 @@ export function ProductQuarterChart({
 
       <div className="report-chart-box" style={{ width: '100%', height: 315 }}>
         <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={chartData} margin={{ top: 22, right: 12, left: 4, bottom: 38 }}>
+          <BarChart data={chartData} margin={{ top: 22, right: 12, left: 4, bottom: 8 }} barCategoryGap="28%">
             <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
             <XAxis
-              dataKey="shortName"
+              dataKey="fullName"
               interval={0}
-              angle={-16}
-              textAnchor="end"
-              height={48}
-              tick={{ fontSize: 11, fill: '#334155', fontWeight: 600 }}
+              height={62}
+              tickLine={false}
+              tick={<WrappedProductTick />}
             />
             <YAxis tickFormatter={(v) => formatVndShort(Number(v))} tick={{ fontSize: 11, fill: '#64748b' }} width={58} />
             <Tooltip
@@ -397,15 +451,14 @@ export function EmployeeQuarterChart({
 
       <div className="report-chart-box" style={{ width: '100%', height: 310 }}>
         <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={chartData} margin={{ top: 22, right: 12, left: 4, bottom: 26 }}>
+          <BarChart data={chartData} margin={{ top: 22, right: 12, left: 4, bottom: 8 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
             <XAxis
               dataKey="shortName"
               interval={0}
-              angle={-12}
-              textAnchor="end"
-              height={38}
-              tick={{ fontSize: 11.5, fill: '#334155', fontWeight: 600 }}
+              height={62}
+              tickLine={false}
+              tick={<WrappedProductTick />}
             />
             <YAxis tickFormatter={(v) => formatVndShort(Number(v))} tick={{ fontSize: 11, fill: '#64748b' }} width={58} />
             <Tooltip
@@ -477,7 +530,7 @@ export function CustomerYearsChart({
 
   const chartData = top5.map((c) => {
     const obj: Record<string, string | number> = {
-      shortName: shortPersonName(c.fullName),
+      axisName: c.fullName,
       fullName: c.phone ? `${c.fullName} (${c.phone})` : c.fullName,
       total: c.total,
     };
@@ -493,15 +546,14 @@ export function CustomerYearsChart({
 
       <div className="report-chart-box" style={{ width: '100%', height: 310 }}>
         <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={chartData} margin={{ top: 20, right: 10, left: 4, bottom: 26 }}>
+          <BarChart data={chartData} margin={{ top: 20, right: 10, left: 4, bottom: 8 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
             <XAxis
-              dataKey="shortName"
+              dataKey="axisName"
               interval={0}
-              angle={-12}
-              textAnchor="end"
-              height={38}
-              tick={{ fontSize: 11.5, fill: '#334155', fontWeight: 600 }}
+              height={62}
+              tickLine={false}
+              tick={<WrappedProductTick />}
             />
             <YAxis tickFormatter={(v) => formatVndShort(Number(v))} tick={{ fontSize: 11, fill: '#64748b' }} width={58} />
             <Tooltip
@@ -583,15 +635,14 @@ export function LocationCharts({
 
       <div className="report-chart-box" style={{ width: '100%', height: 310 }}>
         <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={barData} margin={{ top: 22, right: 12, left: 4, bottom: 24 }}>
+          <BarChart data={barData} margin={{ top: 22, right: 12, left: 4, bottom: 8 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
             <XAxis
               dataKey="shortName"
               interval={0}
-              angle={-10}
-              textAnchor="end"
-              height={36}
-              tick={{ fontSize: 11.5, fill: '#334155', fontWeight: 600 }}
+              height={62}
+              tickLine={false}
+              tick={<WrappedProductTick />}
             />
             <YAxis tickFormatter={(v) => formatVndShort(Number(v))} tick={{ fontSize: 11, fill: '#64748b' }} width={58} />
             <Tooltip
