@@ -110,6 +110,23 @@ function QrPaymentCard({
         <Text style={styles.amountSubLabel}>SỐ TIỀN CHUYỂN KHOẢN</Text>
         <Text style={styles.amountBigText}>{formatVnd(payment.amount)}</Text>
       </View>
+
+      {/* Nút giả lập thanh toán thành công (dành cho test/demo) */}
+      <TouchableOpacity
+        style={[styles.simulateBtn, simulating && { opacity: 0.65 }]}
+        activeOpacity={0.85}
+        onPress={handleQrTap}
+        disabled={simulating}
+      >
+        {simulating ? (
+          <ActivityIndicator size="small" color={colors.white} />
+        ) : (
+          <Ionicons name="checkmark-circle-outline" size={20} color={colors.white} />
+        )}
+        <Text style={styles.simulateBtnText}>
+          {simulating ? 'Đang tạo đơn & xác nhận...' : 'Giả lập thanh toán thành công'}
+        </Text>
+      </TouchableOpacity>
     </View>
   );
 }
@@ -769,6 +786,22 @@ const styles = StyleSheet.create({
     fontSize: 28,
     fontWeight: '900',
     color: '#003B70',
+  },
+  simulateBtn: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#16A34A',
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    borderRadius: radius.lg,
+  },
+  simulateBtnText: {
+    color: colors.white,
+    fontSize: 15,
+    fontWeight: '800',
   },
 
   // Gorgeous Success Card & E-Receipt

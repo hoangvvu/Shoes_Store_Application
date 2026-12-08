@@ -976,3 +976,21 @@ INSERT INTO payment_methods (method_code, method_name, is_online) VALUES
     ('BANK_QR',       N'Quét mã QR ngân hàng',   1),
     ('MOMO',          N'Ví MoMo',                1);
 GO
+select * from invoices
+
+DECLARE @year INT = 2026;
+
+SELECT
+  e.employee_id AS employeeId,
+  CONCAT(e.last_name, N' ', e.first_name) AS fullName,
+  ISNULL(SUM(CASE WHEN DATEPART(QUARTER, i.invoice_date) = 1 THEN i.amount_payable ELSE 0 END), 0) AS q1,
+  ISNULL(SUM(CASE WHEN DATEPART(QUARTER, i.invoice_date) = 2 THEN i.amount_payable ELSE 0 END), 0) AS q2,
+  ISNULL(SUM(CASE WHEN DATEPART(QUARTER, i.invoice_date) = 3 THEN i.amount_payable ELSE 0 END), 0) AS q3,
+  ISNULL(SUM(CASE WHEN DATEPART(QUARTER, i.invoice_date) = 4 THEN i.amount_payable ELSE 0 END), 0) AS q4,
+  ISNULL(SUM(i.amount_payable), 0) AS total
+FROM employees e
+JOIN invoices i ON i.employee_id = e.employee_id
+WHERE i.order_status = 'DELIVERED' AND i.is_deleted = 0
+  AND YEAR(i.invoice_date) = @year
+GROUP BY e.employee_id, e.last_name, e.first_name
+ORDER BY total DESC;

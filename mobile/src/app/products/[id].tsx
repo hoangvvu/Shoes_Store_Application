@@ -383,8 +383,14 @@ export default function ProductDetailScreen() {
           {/* Price & Rating Row */}
           <View style={styles.priceRow}>
             <View style={styles.priceContainer}>
-              <Text style={styles.mainPrice}>{formatVnd(product.currentPrice)}</Text>
-              {product.finalPrice && product.finalPrice < product.currentPrice && (
+              <Text style={styles.mainPrice}>
+                {formatVnd(
+                  product.finalPrice != null && product.finalPrice < product.currentPrice
+                    ? product.finalPrice
+                    : product.currentPrice,
+                )}
+              </Text>
+              {product.finalPrice != null && product.finalPrice < product.currentPrice && (
                 <Text style={styles.strikePrice}>{formatVnd(product.currentPrice)}</Text>
               )}
             </View>

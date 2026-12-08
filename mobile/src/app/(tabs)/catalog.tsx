@@ -331,7 +331,14 @@ export default function CatalogScreen() {
           </View>
 
           <View style={styles.priceRow}>
-            <Text style={styles.price}>{formatVnd(item.finalPrice ?? item.currentPrice)}</Text>
+            <View style={{ flex: 1, marginRight: 6 }}>
+              <Text style={styles.price}>{formatVnd(item.finalPrice ?? item.currentPrice)}</Text>
+              {item.finalPrice != null && item.finalPrice < item.currentPrice && (
+                <Text style={{ fontSize: 11, color: colors.textMuted, textDecorationLine: 'line-through' }}>
+                  {formatVnd(item.currentPrice)}
+                </Text>
+              )}
+            </View>
             <View style={styles.quickAddBtn}>
               <Ionicons name="add" size={18} color={colors.white} />
             </View>

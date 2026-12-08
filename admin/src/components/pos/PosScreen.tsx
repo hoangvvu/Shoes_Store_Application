@@ -224,7 +224,7 @@ export function PosScreen({ ordersPath }: { ordersPath: string }) {
   const invoiceNote = preview
     ? preview.discountAmount > 0
       ? preview.invoiceDiscountPercent > 0
-        ? `${preview.invoiceDiscountPercent}% trên tổng tiền hàng sau giảm sản phẩm · ${preview.invoiceDiscountSource === 'VOUCHER' ? 'theo voucher' : 'theo mức hóa đơn'}`
+        ? `${preview.invoiceDiscountPercent}% trên tổng tiền hàng · ${preview.invoiceDiscountSource === 'VOUCHER' ? 'theo voucher' : 'theo mức hóa đơn'}`
         : `Giảm tiền cố định · ${preview.invoiceDiscountSource === 'VOUCHER' ? 'theo voucher' : 'theo mức hóa đơn'}`
       : 'Chưa có khoản giảm giá theo hóa đơn'
     : undefined;
@@ -285,12 +285,13 @@ export function PosScreen({ ordersPath }: { ordersPath: string }) {
               onKeyDown={(e) => e.key === 'Enter' && applyVoucher()}
             />
             <button type="button" className="btn btn--ghost" onClick={voucherApplied ? clearVoucher : applyVoucher} disabled={!voucherInput.trim() && !voucher}>
-              {voucherApplied ? 'Bỏ mã' : 'Áp dụng'}
+              {voucherApplied ? 'Bỏ áp dụng' : 'Áp dụng'}
             </button>
           </div>
           {preview?.voucher && (
             <p className={voucherBad ? 'form-error' : 'form-success'}>{preview.voucher.message}</p>
           )}
+          {preview?.promoNote && <p className="notice">{preview.promoNote}</p>}
 
           {previewError && <p className="form-error" role="alert">{previewError}</p>}
           {preview && (

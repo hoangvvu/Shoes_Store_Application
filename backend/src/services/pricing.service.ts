@@ -32,6 +32,23 @@ export interface InvoiceDiscount {
     discountAmount: number | null;
     maxDiscountAmount: number | null;
   } | null;
+  /** Nếu khách đang áp voucher nhưng bậc hóa đơn giảm cao hơn -> gợi ý khách có thể bấm "Bỏ áp dụng voucher". */
+  betterTierAmount?: number;
+}
+
+export interface ResolvedOrderPricing {
+  /** Danh sách dòng hàng (giữ nguyên giá đã giảm theo sản phẩm). */
+  items: PricedLine[];
+  /** Tổng tiền hàng sau giảm giá sản phẩm (= invoices.total_amount). */
+  totalAmount: number;
+  /** Tổng giá gốc trước giảm sản phẩm. */
+  grossTotal: number;
+  hasProductPromo: boolean;
+  appliedPromoType: 'PRODUCT' | 'TIER' | 'VOUCHER' | null;
+  /** Ghi chú gợi ý cho khách (VD: voucher đang áp giảm ít hơn bậc hóa đơn -> gợi ý bỏ áp dụng voucher). */
+  promoNote: string | null;
+  discount: InvoiceDiscount;
+  amountPayable: number;
 }
 
 export const VOUCHER_MESSAGE: Record<VoucherStatus, string> = {
@@ -40,8 +57,12 @@ export const VOUCHER_MESSAGE: Record<VoucherStatus, string> = {
   NOT_FOUND: 'Mã voucher không tồn tại hoặc đã hết hạn',
   EXHAUSTED: 'Mã voucher đã hết lượt sử dụng',
   ALREADY_USED: 'Bạn đã sử dụng mã voucher này rồi (mỗi tài khoản chỉ được dùng 1 lần)',
-  NOT_APPLIED: 'Đã áp dụng ưu đãi hóa đơn có mức giảm cao hơn voucher',
+  NOT_APPLIED: 'Chưa áp dụng voucher',
 };
+
+function fmtVnd(n: number): string {
+  return `${Math.round(n).toLocaleString('vi-VN')} đ`;
+}
 
 /**
  * Tính số tiền giảm (VNĐ) theo quy tắc % (có thể có trần tối đa) hoặc số tiền cố định.
@@ -63,14 +84,13 @@ export function formatVoucherAppliedMessage(
   voucher: Pick<VoucherRow, 'discountType' | 'percent' | 'discountAmount' | 'maxDiscountAmount'>,
   appliedAmount: number,
 ): string {
-  const fmt = (n: number) => `${Math.round(n).toLocaleString('vi-VN')} đ`;
   if (voucher.discountType === 'FIXED') {
-    return `Đã áp dụng voucher giảm ${fmt(voucher.discountAmount ?? appliedAmount)}`;
+    return `Đã áp dụng voucher giảm ${fmtVnd(voucher.discountAmount ?? appliedAmount)}`;
   }
   if (voucher.maxDiscountAmount !== null && voucher.maxDiscountAmount !== undefined) {
-    return `Đã áp dụng voucher giảm ${voucher.percent}% (tối đa ${fmt(voucher.maxDiscountAmount)}) — Giảm ${fmt(appliedAmount)}`;
+    return `Đã áp dụng voucher giảm ${voucher.percent}% (tối đa ${fmtVnd(voucher.maxDiscountAmount)}) — Giảm ${fmtVnd(appliedAmount)}`;
   }
-  return `Đã áp dụng voucher giảm ${voucher.percent}% — Giảm ${fmt(appliedAmount)}`;
+  return `Đã áp dụng voucher giảm ${voucher.percent}% — Giảm ${fmtVnd(appliedAmount)}`;
 }
 
 /**
@@ -119,9 +139,10 @@ export async function priceLines(
 }
 
 /**
- * Giảm giá cấp hóa đơn = MAX theo SỐ TIỀN THỰC GIẢM (VNĐ) giữa Bậc hóa đơn và Voucher.
+ * Giảm giá cấp hóa đơn (tính trên `totalAmount` — tổng tiền hàng sau giảm giá sản phẩm):
+ * - Nếu khách NHẬP voucher hợp lệ: áp dụng Voucher và BỎ giảm giá theo bậc hóa đơn (khách có thể bấm "Bỏ áp dụng" để quay về bậc hóa đơn).
+ * - Nếu khách KHÔNG nhập voucher: tự động áp dụng Bậc hóa đơn tốt nhất (nếu đủ điều kiện).
  * - Kiểm tra mỗi tài khoản (customerId) chỉ được dùng mỗi mã voucher 1 lần (bỏ qua đơn đã hủy).
- * - Hỗ trợ cả giảm theo % (kèm giới hạn tối đa) và giảm tiền cố định (FIXED) cho cả Bậc hóa đơn và Voucher.
  */
 export async function computeInvoiceDiscount(
   totalAmount: number,
@@ -155,8 +176,10 @@ export async function computeInvoiceDiscount(
   let promotionId: number | null = null;
   let appliedVoucher: string | null = null;
   let voucherDetail: InvoiceDiscount['voucherDetail'] = null;
+  let betterTierAmount = 0;
 
-  if (voucherStatus === 'OK' && voucher && voucherAmount > 0 && voucherAmount >= tierAmount) {
+  if (voucherStatus === 'OK' && voucher && voucherAmount > 0) {
+    // Khách nhập voucher hợp lệ -> ưu tiên áp voucher khách chọn, bỏ giảm giá theo bậc hóa đơn
     source = 'VOUCHER';
     amount = voucherAmount;
     percent = voucher.discountType === 'PERCENT' ? voucher.percent : 0;
@@ -168,12 +191,21 @@ export async function computeInvoiceDiscount(
       discountAmount: voucher.discountAmount,
       maxDiscountAmount: voucher.maxDiscountAmount,
     };
-  } else if (tierAmount > 0 && tier) {
+    if (tierAmount > voucherAmount) {
+      betterTierAmount = tierAmount;
+    }
+  } else if (!cleanCode && tierAmount > 0 && tier) {
+    // Không nhập voucher -> tự động áp giảm giá theo bậc hóa đơn (nếu đủ điều kiện)
     source = 'TIER';
     amount = tierAmount;
     percent = tier.discountType === 'PERCENT' ? tier.percent : 0;
     promotionId = tier.promotionId;
-    if (voucherStatus === 'OK') voucherStatus = 'NOT_APPLIED';
+  } else if (cleanCode && voucherStatus !== 'OK' && tierAmount > 0 && tier) {
+    // Mã voucher nhập bị sai/hết lượt/đã dùng -> vẫn giữ giảm bậc hóa đơn để hiển thị, nhưng frontend sẽ báo lỗi mã voucher
+    source = 'TIER';
+    amount = tierAmount;
+    percent = tier.discountType === 'PERCENT' ? tier.percent : 0;
+    promotionId = tier.promotionId;
   }
 
   return {
@@ -184,5 +216,41 @@ export async function computeInvoiceDiscount(
     voucherCode: appliedVoucher,
     voucherStatus,
     voucherDetail,
+    betterTierAmount,
+  };
+}
+
+/**
+ * Tổng hợp giá đơn hàng theo quy tắc 2 tầng:
+ * 1. Tầng sản phẩm: giữ nguyên giá đã giảm theo sản phẩm trên từng dòng (`lineTotal`).
+ * 2. Tầng hóa đơn (tính trên `totalAmount = SUM(lineTotal)`):
+ *    - Nếu không nhập voucher: tự động áp Bậc hóa đơn nếu `totalAmount` đủ điều kiện.
+ *    - Nếu nhập voucher hợp lệ: áp Voucher và bỏ Bậc hóa đơn (gửi kèm `promoNote` nhắc nếu Bậc hóa đơn giảm cao hơn để khách bấm "Bỏ áp dụng voucher").
+ */
+export async function resolveOrderPricing(
+  priced: PricedLine[],
+  voucherCode: string | undefined,
+  customerId?: number | null,
+  exec?: Executor,
+): Promise<ResolvedOrderPricing> {
+  const grossTotal = priced.reduce((s, l) => s + l.lineGross, 0);
+  const productDiscountTotal = priced.reduce((s, l) => s + l.lineDiscount, 0);
+  const totalAmount = priced.reduce((s, l) => s + l.lineTotal, 0);
+  const discount = await computeInvoiceDiscount(totalAmount, voucherCode, customerId, exec);
+
+  let promoNote: string | null = null;
+  if (discount.source === 'VOUCHER' && discount.betterTierAmount && discount.betterTierAmount > discount.amount) {
+    promoNote = `Lưu ý: Giảm theo bậc hóa đơn đang cao hơn (-${fmtVnd(discount.betterTierAmount)}). Bạn có thể bấm "Bỏ áp dụng" để dùng lại giảm theo hóa đơn.`;
+  }
+
+  return {
+    items: priced,
+    totalAmount,
+    grossTotal,
+    hasProductPromo: productDiscountTotal > 0,
+    appliedPromoType: discount.source ?? (productDiscountTotal > 0 ? 'PRODUCT' : null),
+    promoNote,
+    discount,
+    amountPayable: Math.max(0, totalAmount - discount.amount),
   };
 }

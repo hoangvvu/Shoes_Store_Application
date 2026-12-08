@@ -91,6 +91,22 @@ function renderDiscountBadge(
   );
 }
 
+function computePreviewSalePrice(
+  price: number,
+  discountType: DiscountType,
+  percent: number,
+  fixedAmount: number,
+  maxDiscount: number | '',
+): number {
+  if (price <= 0) return 0;
+  if (discountType === 'FIXED') {
+    return Math.max(0, price - Math.min(price, Math.round(fixedAmount || 0)));
+  }
+  const raw = Math.round((price * (percent || 0)) / 100);
+  const capped = maxDiscount !== '' && Number(maxDiscount) > 0 ? Math.min(raw, Math.round(Number(maxDiscount))) : raw;
+  return Math.max(0, price - Math.min(price, capped));
+}
+
 export default function AdminPromotionsPage() {
   const [promotions, setPromotions] = useState<Promotion[]>([]);
   const [loading, setLoading] = useState(false);
@@ -145,30 +161,30 @@ export default function AdminPromotionsPage() {
   });
   const [savingMain, setSavingMain] = useState(false);
 
-  // Subform 1 (PRODUCT): hỗ trợ tìm kiếm theo tên/mã SP + giảm % (có tối đa) và giảm tiền cố định
+  // Subform 1 (PRODUCT): hỗ trợ chọn nhiều SP cùng lúc + tìm theo tên/mã SP + giảm % (có tối đa) và giảm tiền cố định
   const [allProducts, setAllProducts] = useState<ProductListItem[]>([]);
-  const [selectedProductId, setSelectedProductId] = useState<number | ''>('');
+  const [selectedProductIds, setSelectedProductIds] = useState<number[]>([]);
   const [productSearchQuery, setProductSearchQuery] = useState('');
   const [productDropdownOpen, setProductDropdownOpen] = useState(false);
   const [productSearchLoading, setProductSearchLoading] = useState(false);
   const productPickerRef = useRef<HTMLDivElement | null>(null);
   const [productDiscountType, setProductDiscountType] = useState<DiscountType>('PERCENT');
-  const [productDiscountPct, setProductDiscountPct] = useState<number>(10);
+  const [productDiscountPct, setProductDiscountPct] = useState<number | ''>(10);
   const [productMaxDiscount, setProductMaxDiscount] = useState<number | ''>('');
-  const [productFixedAmount, setProductFixedAmount] = useState<number>(50000);
+  const [productFixedAmount, setProductFixedAmount] = useState<number | ''>(50000);
 
   // Subform 2 (INVOICE): hỗ trợ giảm % (có tối đa) và giảm tiền cố định
-  const [tierMinAmount, setTierMinAmount] = useState<number>(500000);
+  const [tierMinAmount, setTierMinAmount] = useState<number | ''>(500000);
   const [tierDiscountType, setTierDiscountType] = useState<DiscountType>('PERCENT');
-  const [tierDiscountPct, setTierDiscountPct] = useState<number>(10);
+  const [tierDiscountPct, setTierDiscountPct] = useState<number | ''>(10);
   const [tierMaxDiscount, setTierMaxDiscount] = useState<number | ''>(100000);
-  const [tierFixedAmount, setTierFixedAmount] = useState<number>(50000);
+  const [tierFixedAmount, setTierFixedAmount] = useState<number | ''>(50000);
 
   // Subform 3 (VOUCHER): Hệ thống tự sinh mã ngẫu nhiên hoàn toàn (không nhập tay); nhiều TK dùng chung 1 mã, mỗi TK 1 lần
   const [singleDiscountType, setSingleDiscountType] = useState<DiscountType>('PERCENT');
-  const [singleVoucherPct, setSingleVoucherPct] = useState<number>(10);
+  const [singleVoucherPct, setSingleVoucherPct] = useState<number | ''>(10);
   const [singleMaxDiscount, setSingleMaxDiscount] = useState<number | ''>(100000);
-  const [singleFixedAmount, setSingleFixedAmount] = useState<number>(50000);
+  const [singleFixedAmount, setSingleFixedAmount] = useState<number | ''>(50000);
   const [singleVoucherLimit, setSingleVoucherLimit] = useState<number | ''>(100);
   const [lastCreatedVoucherCode, setLastCreatedVoucherCode] = useState<string>('');
 
@@ -253,24 +269,8 @@ export default function AdminPromotionsPage() {
     appliedFilters.maxDiscount !== '' ||
     appliedFilters.sortBy !== 'newest';
 
-  // Modal sinh voucher hàng loạt và modal gửi thông báo
-  const [isBatchModalOpen, setIsBatchModalOpen] = useState(false);
+  // Modal gửi thông báo khuyến mãi
   const [isNotifyOpen, setIsNotifyOpen] = useState(false);
-  type BatchVoucherParams = {
-    count: number;
-    discountPercent: number;
-    usageLimit: number | null;
-    prefix: string;
-    codeLength: number;
-  };
-  const [batchParams, setBatchParams] = useState<BatchVoucherParams>({
-    count: 20,
-    discountPercent: 10,
-    usageLimit: 1,
-    prefix: 'SALE',
-    codeLength: 8,
-  });
-  const [generatedBatchCodes, setGeneratedBatchCodes] = useState<string[]>([]);
 
   // Tải danh sách khuyến mãi theo appliedFilters
   const fetchPromotions = async () => {
@@ -348,7 +348,7 @@ export default function AdminPromotionsPage() {
     setSelectedPromoId(id);
     setDetailLoading(true);
     setLastCreatedVoucherCode('');
-    setSelectedProductId('');
+    setSelectedProductIds([]);
     setProductSearchQuery('');
     setProductDropdownOpen(false);
     try {
@@ -381,7 +381,7 @@ export default function AdminPromotionsPage() {
     setSelectedPromoId(null);
     setDetailData(null);
     setLastCreatedVoucherCode('');
-    setSelectedProductId('');
+    setSelectedProductIds([]);
     setProductSearchQuery('');
     setProductDropdownOpen(false);
   };
@@ -479,6 +479,59 @@ export default function AdminPromotionsPage() {
     }
   };
 
+  // Subform 1: Sản phẩm (chọn 1 hoặc nhiều sản phẩm cùng lúc, hỗ trợ giảm % kèm tối đa + giảm theo tiền)
+  const toggleSelectProduct = (productId: number) => {
+    setSelectedProductIds((prev) =>
+      prev.includes(productId) ? prev.filter((id) => id !== productId) : [...prev, productId],
+    );
+  };
+
+  const handleAddProduct = async () => {
+    if (!detailData || selectedProductIds.length === 0) return;
+    const currentList = detailData.products || [];
+    const existingIds = new Set(currentList.map((p) => p.productId));
+    const newIds = selectedProductIds.filter((id) => !existingIds.has(id));
+    if (newIds.length === 0) {
+      alert('Các sản phẩm đã chọn đều có sẵn trong chương trình!');
+      return;
+    }
+    if (productDiscountType === 'PERCENT' && (productDiscountPct === '' || productDiscountPct <= 0 || productDiscountPct > 100)) {
+      alert('Phần trăm giảm phải từ 1% đến 100%');
+      return;
+    }
+    if (productDiscountType === 'FIXED' && (productFixedAmount === '' || productFixedAmount <= 0)) {
+      alert('Số tiền giảm phải lớn hơn 0');
+      return;
+    }
+
+    const updated: SyncPromotionProductInput[] = [
+      ...currentList.map((p) => ({
+        productId: p.productId,
+        discountType: p.discountType,
+        discountPercent: p.discountPercent,
+        discountAmount: p.discountAmount,
+        maxDiscountAmount: p.maxDiscountAmount,
+      })),
+      ...newIds.map((pid) => ({
+        productId: Number(pid),
+        discountType: productDiscountType,
+        discountPercent: productDiscountType === 'PERCENT' ? Number(productDiscountPct) : 0,
+        discountAmount: productDiscountType === 'FIXED' ? Number(productFixedAmount) : null,
+        maxDiscountAmount:
+          productDiscountType === 'PERCENT' && productMaxDiscount !== '' ? Number(productMaxDiscount) : null,
+      })),
+    ];
+    try {
+      await promotionService.syncProducts(detailData.promotion.promotionId, updated);
+      setSelectedProductIds([]);
+      setProductSearchQuery('');
+      setProductDropdownOpen(false);
+      await reloadDetail(detailData.promotion.promotionId);
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Thêm sản phẩm thất bại');
+    }
+  };
+
   const handleRemoveProduct = async (productId: number) => {
     if (!detailData) return;
     const updated: SyncPromotionProductInput[] = (detailData.products || [])
@@ -502,15 +555,19 @@ export default function AdminPromotionsPage() {
   const handleAddTier = async () => {
     if (!detailData) return;
     const current = detailData.tiers || [];
-    if (current.some((t) => t.minInvoiceAmount === tierMinAmount)) {
+    if (tierMinAmount === '' || tierMinAmount < 0) {
+      alert('Vui lòng nhập mức tổng tiền hóa đơn tối thiểu hợp lệ');
+      return;
+    }
+    if (current.some((t) => t.minInvoiceAmount === Number(tierMinAmount))) {
       alert('Đã tồn tại bậc với mức tiền này!');
       return;
     }
-    if (tierDiscountType === 'PERCENT' && (tierDiscountPct <= 0 || tierDiscountPct > 100)) {
+    if (tierDiscountType === 'PERCENT' && (tierDiscountPct === '' || tierDiscountPct <= 0 || tierDiscountPct > 100)) {
       alert('Phần trăm giảm phải từ 1% đến 100%');
       return;
     }
-    if (tierDiscountType === 'FIXED' && tierFixedAmount <= 0) {
+    if (tierDiscountType === 'FIXED' && (tierFixedAmount === '' || tierFixedAmount <= 0)) {
       alert('Số tiền giảm phải lớn hơn 0');
       return;
     }
@@ -563,11 +620,11 @@ export default function AdminPromotionsPage() {
   // Subform 3: Hệ thống tự sinh mã voucher ngẫu nhiên hoàn toàn (không nhập mã/tiền tố)
   const handleCreateSingleVoucher = async () => {
     if (!detailData) return;
-    if (singleDiscountType === 'PERCENT' && (singleVoucherPct <= 0 || singleVoucherPct > 100)) {
+    if (singleDiscountType === 'PERCENT' && (singleVoucherPct === '' || singleVoucherPct <= 0 || singleVoucherPct > 100)) {
       alert('Phần trăm giảm phải từ 1% đến 100%');
       return;
     }
-    if (singleDiscountType === 'FIXED' && singleFixedAmount <= 0) {
+    if (singleDiscountType === 'FIXED' && (singleFixedAmount === '' || singleFixedAmount <= 0)) {
       alert('Số tiền giảm phải lớn hơn 0');
       return;
     }
@@ -585,49 +642,6 @@ export default function AdminPromotionsPage() {
       await reloadDetail(detailData.promotion.promotionId);
     } catch (err: any) {
       alert(err.response?.data?.message || 'Tạo voucher thất bại');
-    }
-  };
-
-  const handleGenerateBatch = async () => {
-    if (!detailData) {
-      alert('Vui lòng chọn chương trình khuyến mãi trước khi sinh voucher.');
-      return;
-    }
-
-    const count = Math.floor(Number(batchParams.count));
-    const discountPercent = Number(batchParams.discountPercent);
-    if (!Number.isInteger(count) || count < 1 || count > 500) {
-      alert('Số lượng voucher phải từ 1 đến 500.');
-      return;
-    }
-    if (!Number.isFinite(discountPercent) || discountPercent < 1 || discountPercent > 100) {
-      alert('Phần trăm giảm phải từ 1% đến 100%.');
-      return;
-    }
-    if (batchParams.usageLimit !== null && batchParams.usageLimit < 1) {
-      alert('Lượt dùng tối đa phải lớn hơn 0.');
-      return;
-    }
-
-    try {
-      const createdCodes: string[] = [];
-      // Gọi endpoint tạo voucher hiện có theo từng mã để không phụ thuộc API batch chưa được định nghĩa.
-      for (let i = 0; i < count; i += 1) {
-        const result = await promotionService.createVoucher(detailData.promotion.promotionId, {
-          codeLength: batchParams.codeLength,
-          discountType: 'PERCENT',
-          discountPercent,
-          discountAmount: null,
-          maxDiscountAmount: null,
-          usageLimit: batchParams.usageLimit,
-        });
-        createdCodes.push(result.voucherCode);
-      }
-
-      setGeneratedBatchCodes(createdCodes);
-      await reloadDetail(detailData.promotion.promotionId);
-    } catch (err: any) {
-      alert(err.response?.data?.message || err.message || 'Sinh voucher hàng loạt thất bại.');
     }
   };
 
@@ -654,7 +668,7 @@ export default function AdminPromotionsPage() {
   // Tìm kiếm thêm sản phẩm từ server khi gõ tên (phòng trường hợp kho có hơn 100 sản phẩm)
   useEffect(() => {
     const trimmed = productSearchQuery.trim();
-    if (!productDropdownOpen || !trimmed || selectedProductId !== '') return;
+    if (!productDropdownOpen || !trimmed) return;
     if (/^#?\d+$/.test(trimmed)) return;
 
     const timer = setTimeout(async () => {
@@ -676,12 +690,16 @@ export default function AdminPromotionsPage() {
     }, 250);
 
     return () => clearTimeout(timer);
-  }, [productSearchQuery, productDropdownOpen, selectedProductId]);
+  }, [productSearchQuery, productDropdownOpen]);
+
+  const productById = new Map(allProducts.map((p) => [p.productId, p]));
+  const selectedProductObj =
+    selectedProductIds.length === 1 ? productById.get(selectedProductIds[0]) ?? null : null;
 
   const existingProductIds = new Set((detailData?.products || []).map((p) => p.productId));
 
   const filteredProducts = (() => {
-    const rawQ = selectedProductId !== '' ? '' : productSearchQuery.trim();
+    const rawQ = productSearchQuery.trim();
     if (!rawQ) return allProducts.slice(0, 60);
     const idQuery = rawQ.replace(/^#/, '');
     const normQ = normalizeText(rawQ);
@@ -694,6 +712,10 @@ export default function AdminPromotionsPage() {
       })
       .slice(0, 60);
   })();
+
+  const selectableFilteredIds = filteredProducts
+    .filter((p) => !existingProductIds.has(p.productId))
+    .map((p) => p.productId);
 
   const isSplitOpen = selectedPromoId !== null;
 
@@ -1550,17 +1572,16 @@ export default function AdminPromotionsPage() {
                       >
                         <div ref={productPickerRef} style={{ position: 'relative' }}>
                           <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475066', marginBottom: '4px' }}>
-                            Chọn sản phẩm áp dụng (gõ tên hoặc mã SP để tìm):
+                            Chọn sản phẩm áp dụng (có thể tick chọn nhiều SP cùng lúc):
                           </label>
                           <div style={{ position: 'relative' }}>
                             <input
                               type="text"
-                              placeholder="Nhập tên sản phẩm hoặc mã (VD: 12, Nike...)"
+                              placeholder="Gõ tên hoặc mã SP để tìm (VD: 12, Nike...)"
                               value={productSearchQuery}
                               onFocus={() => setProductDropdownOpen(true)}
                               onChange={(e) => {
                                 setProductSearchQuery(e.target.value);
-                                setSelectedProductId('');
                                 setProductDropdownOpen(true);
                               }}
                               onKeyDown={(e) => {
@@ -1574,7 +1595,6 @@ export default function AdminPromotionsPage() {
                                 fontSize: '13px',
                                 background: '#fff',
                                 outline: 'none',
-                                fontWeight: selectedProductId !== '' ? 600 : 400,
                               }}
                             />
                             {productSearchQuery ? (
@@ -1582,10 +1602,9 @@ export default function AdminPromotionsPage() {
                                 type="button"
                                 onClick={() => {
                                   setProductSearchQuery('');
-                                  setSelectedProductId('');
                                   setProductDropdownOpen(true);
                                 }}
-                                title="Xóa lựa chọn"
+                                title="Xóa từ khóa tìm kiếm"
                                 style={{
                                   position: 'absolute',
                                   right: '8px',
@@ -1620,6 +1639,54 @@ export default function AdminPromotionsPage() {
                             )}
                           </div>
 
+                          {/* Danh sách chip các sản phẩm đã chọn */}
+                          {selectedProductIds.length > 0 && (
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '8px' }}>
+                              {selectedProductIds.map((pid) => {
+                                const prod = productById.get(pid);
+                                return (
+                                  <span
+                                    key={pid}
+                                    style={{
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '5px',
+                                      background: '#eef2ff',
+                                      color: '#1d4ed8',
+                                      border: '1px solid #c7d2fe',
+                                      borderRadius: '999px',
+                                      padding: '3px 9px',
+                                      fontSize: '11.5px',
+                                      fontWeight: 600,
+                                      maxWidth: '100%',
+                                    }}
+                                  >
+                                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '180px' }}>
+                                      #{pid} · {prod?.productName ?? `SP #${pid}`}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleSelectProduct(pid)}
+                                      style={{ background: 'none', border: 0, color: '#3b5bdb', cursor: 'pointer', fontSize: '11px', padding: 0, fontWeight: 800 }}
+                                      title="Bỏ chọn"
+                                    >
+                                      ✕
+                                    </button>
+                                  </span>
+                                );
+                              })}
+                              {selectedProductIds.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedProductIds([])}
+                                  style={{ background: 'none', border: 0, color: '#b91c1c', fontSize: '11.5px', fontWeight: 700, cursor: 'pointer', padding: '2px 4px' }}
+                                >
+                                  Bỏ chọn hết
+                                </button>
+                              )}
+                            </div>
+                          )}
+
                           {productDropdownOpen && (
                             <div
                               style={{
@@ -1632,10 +1699,56 @@ export default function AdminPromotionsPage() {
                                 border: '1px solid #d0d7e6',
                                 borderRadius: '10px',
                                 boxShadow: '0 8px 24px rgba(29, 36, 51, 0.14)',
-                                maxHeight: '240px',
+                                maxHeight: '260px',
                                 overflowY: 'auto',
                               }}
                             >
+                              {/* Thanh thao tác nhanh chọn nhiều */}
+                              <div
+                                style={{
+                                  position: 'sticky',
+                                  top: 0,
+                                  zIndex: 1,
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  gap: '8px',
+                                  padding: '7px 10px',
+                                  background: '#f8f9fc',
+                                  borderBottom: '1px solid #e3e8f2',
+                                  fontSize: '11.5px',
+                                }}
+                              >
+                                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                                  <button
+                                    type="button"
+                                    disabled={selectableFilteredIds.length === 0}
+                                    onClick={() => {
+                                      setSelectedProductIds((prev) => Array.from(new Set([...prev, ...selectableFilteredIds])));
+                                    }}
+                                    style={{ background: 'none', border: 0, color: '#2563eb', fontWeight: 700, cursor: 'pointer', padding: 0 }}
+                                  >
+                                    Chọn tất cả ({selectableFilteredIds.length})
+                                  </button>
+                                  {selectedProductIds.length > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setSelectedProductIds([])}
+                                      style={{ background: 'none', border: 0, color: '#6b7488', fontWeight: 600, cursor: 'pointer', padding: 0 }}
+                                    >
+                                      Bỏ chọn ({selectedProductIds.length})
+                                    </button>
+                                  )}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => setProductDropdownOpen(false)}
+                                  style={{ background: '#2563eb', color: '#fff', border: 0, borderRadius: '5px', padding: '2px 9px', fontWeight: 700, cursor: 'pointer', fontSize: '11.5px' }}
+                                >
+                                  Xong
+                                </button>
+                              </div>
+
                               {productSearchLoading && (
                                 <div style={{ padding: '8px 12px', fontSize: '12px', color: '#6b7488', borderBottom: '1px solid #f0f2f8' }}>
                                   Đang tìm thêm sản phẩm...
@@ -1648,17 +1761,13 @@ export default function AdminPromotionsPage() {
                               ) : (
                                 filteredProducts.map((prod) => {
                                   const alreadyAdded = existingProductIds.has(prod.productId);
-                                  const isPicked = selectedProductId === prod.productId;
+                                  const isPicked = selectedProductIds.includes(prod.productId);
                                   return (
                                     <button
                                       key={prod.productId}
                                       type="button"
                                       disabled={alreadyAdded}
-                                      onClick={() => {
-                                        setSelectedProductId(prod.productId);
-                                        setProductSearchQuery(`#${prod.productId} · ${prod.productName}`);
-                                        setProductDropdownOpen(false);
-                                      }}
+                                      onClick={() => toggleSelectProduct(prod.productId)}
                                       style={{
                                         width: '100%',
                                         textAlign: 'left',
@@ -1675,6 +1784,12 @@ export default function AdminPromotionsPage() {
                                         fontSize: '12.5px',
                                       }}
                                     >
+                                      <input
+                                        type="checkbox"
+                                        checked={isPicked || alreadyAdded}
+                                        readOnly
+                                        style={{ width: '15px', height: '15px', accentColor: '#2563eb', pointerEvents: 'none', flexShrink: 0 }}
+                                      />
                                       <div style={{ minWidth: 0, flex: 1 }}>
                                         <span style={{ fontWeight: 700, color: '#3b5bdb', marginRight: '6px' }}>
                                           #{prod.productId}
@@ -1733,7 +1848,7 @@ export default function AdminPromotionsPage() {
                                 min="1"
                                 max="100"
                                 value={productDiscountPct}
-                                onChange={(e) => setProductDiscountPct(Number(e.target.value))}
+                                onChange={(e) => setProductDiscountPct(e.target.value === '' ? '' : Number(e.target.value))}
                                 style={{ width: '100%', padding: '8px 10px', border: '1px solid #d9deea', borderRadius: '8px', fontSize: '13px', fontWeight: 700 }}
                               />
                             </div>
@@ -1747,7 +1862,7 @@ export default function AdminPromotionsPage() {
                                 min="1000"
                                 step="10000"
                                 value={productFixedAmount}
-                                onChange={(e) => setProductFixedAmount(Number(e.target.value))}
+                                onChange={(e) => setProductFixedAmount(e.target.value === '' ? '' : Number(e.target.value))}
                                 style={{ width: '100%', padding: '8px 10px', border: '1px solid #d9deea', borderRadius: '8px', fontSize: '13px', fontWeight: 700 }}
                               />
                             </div>
@@ -1771,28 +1886,42 @@ export default function AdminPromotionsPage() {
                           </div>
                         )}
 
-                    <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                    <button
-                      onClick={() => {
-                        setGeneratedBatchCodes([]);
-                        setIsBatchModalOpen(true);
-                      }}
-                      style={{
-                        padding: '9px 16px',
-                        borderRadius: '8px',
-                        background: '#6741d9',
-                        color: '#fff',
-                        border: 0,
-                        fontWeight: 700,
-                        fontSize: '13.5px',
-                        cursor: 'pointer',
-                        boxShadow: '0 4px 12px rgba(103,65,217,0.25)',
-                      }}
-                    >
-                      Sinh hàng loạt voucher tự động
-                    </button>
-                    </div>
-                  </div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                          <div style={{ fontSize: '12px', color: '#475066' }}>
+                            {selectedProductObj ? (
+                              <>
+                                Giá sau giảm dự kiến:{' '}
+                                <strong style={{ color: '#0ca678' }}>
+                                  {formatVnd(
+                                    computePreviewSalePrice(
+                                      selectedProductObj.currentPrice,
+                                      productDiscountType,
+                                      Number(productDiscountPct || 0),
+                                      Number(productFixedAmount || 0),
+                                      productMaxDiscount,
+                                    ),
+                                  )}
+                                </strong>
+                              </>
+                            ) : selectedProductIds.length > 1 ? (
+                              <>
+                                Đã chọn <strong style={{ color: '#0ca678' }}>{selectedProductIds.length} sản phẩm</strong> áp cùng mức giảm này
+                              </>
+                            ) : (
+                              'Tick chọn 1 hoặc nhiều sản phẩm để thêm'
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleAddProduct}
+                            disabled={selectedProductIds.length === 0}
+                            className="btn btn--primary"
+                            style={{ padding: '8px 14px', borderRadius: '8px', background: '#0ca678', fontSize: '13px', fontWeight: 700, whiteSpace: 'nowrap' }}
+                          >
+                            {selectedProductIds.length > 1 ? `+ Thêm ${selectedProductIds.length} SP` : '+ Thêm SP'}
+                          </button>
+                        </div>
+                      </div>
 
                       <div style={{ overflowX: 'auto', border: '1px solid #e3e8f2', borderRadius: '10px' }}>
                         <table className="table" style={{ margin: 0, fontSize: '13px' }}>
@@ -1877,7 +2006,7 @@ export default function AdminPromotionsPage() {
                             step="50000"
                             min="0"
                             value={tierMinAmount}
-                            onChange={(e) => setTierMinAmount(Number(e.target.value))}
+                            onChange={(e) => setTierMinAmount(e.target.value === '' ? '' : Number(e.target.value))}
                             style={{ width: '100%', padding: '8px 10px', border: '1px solid #d9deea', borderRadius: '8px', fontSize: '13.5px', fontWeight: 700, background: '#fff' }}
                           />
                         </div>
@@ -1907,7 +2036,7 @@ export default function AdminPromotionsPage() {
                                 min="1"
                                 max="100"
                                 value={tierDiscountPct}
-                                onChange={(e) => setTierDiscountPct(Number(e.target.value))}
+                                onChange={(e) => setTierDiscountPct(e.target.value === '' ? '' : Number(e.target.value))}
                                 style={{ width: '100%', padding: '8px 10px', border: '1px solid #d9deea', borderRadius: '8px', fontSize: '13px', fontWeight: 700 }}
                               />
                             </div>
@@ -1921,7 +2050,7 @@ export default function AdminPromotionsPage() {
                                 min="1000"
                                 step="10000"
                                 value={tierFixedAmount}
-                                onChange={(e) => setTierFixedAmount(Number(e.target.value))}
+                                onChange={(e) => setTierFixedAmount(e.target.value === '' ? '' : Number(e.target.value))}
                                 style={{ width: '100%', padding: '8px 10px', border: '1px solid #d9deea', borderRadius: '8px', fontSize: '13px', fontWeight: 700 }}
                               />
                             </div>
@@ -2050,7 +2179,7 @@ export default function AdminPromotionsPage() {
                                 min="1"
                                 max="100"
                                 value={singleVoucherPct}
-                                onChange={(e) => setSingleVoucherPct(Number(e.target.value))}
+                                onChange={(e) => setSingleVoucherPct(e.target.value === '' ? '' : Number(e.target.value))}
                                 style={{ width: '100%', padding: '8px 10px', border: '1px solid #d9deea', borderRadius: '8px', fontSize: '13px', fontWeight: 700 }}
                               />
                             </div>
@@ -2064,7 +2193,7 @@ export default function AdminPromotionsPage() {
                                 min="1000"
                                 step="10000"
                                 value={singleFixedAmount}
-                                onChange={(e) => setSingleFixedAmount(Number(e.target.value))}
+                                onChange={(e) => setSingleFixedAmount(e.target.value === '' ? '' : Number(e.target.value))}
                                 style={{ width: '100%', padding: '8px 10px', border: '1px solid #d9deea', borderRadius: '8px', fontSize: '13px', fontWeight: 700 }}
                               />
                             </div>
@@ -2339,146 +2468,7 @@ export default function AdminPromotionsPage() {
         </div>
       )}
 
-      {/* 7. MODAL SINH VOUCHER HÀNG LOẠT */}
-      {isBatchModalOpen && (
-        <div className="modal-overlay">
-          <div className="modal" style={{ maxWidth: '560px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-              <h2 className="modal__title" style={{ margin: 0 }}>
-                Sinh mã Voucher hàng loạt tự động
-              </h2>
-              <button
-                type="button"
-                onClick={() => setIsBatchModalOpen(false)}
-                style={{ background: 'none', border: 0, fontSize: '18px', cursor: 'pointer', color: '#8a93a7' }}
-              >
-                ✕
-              </button>
-            </div>
-
-            {generatedBatchCodes.length === 0 ? (
-              <div className="form">
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                  <div className="field">
-                    <label>Số lượng mã cần sinh:</label>
-                    <input
-                      type="number"
-                      min="1"
-                      max="500"
-                      value={batchParams.count}
-                      onChange={(e) => setBatchParams({ ...batchParams, count: Number(e.target.value) })}
-                    />
-                  </div>
-                  <div className="field">
-                    <label>Phần trăm giảm (%):</label>
-                    <input
-                      type="number"
-                      min="1"
-                      max="100"
-                      value={batchParams.discountPercent}
-                      onChange={(e) => setBatchParams({ ...batchParams, discountPercent: Number(e.target.value) })}
-                    />
-                  </div>
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                  <div className="field">
-                    <label>Tiền tố mã (VD: VIP, TET):</label>
-                    <input
-                      type="text"
-                      placeholder="Tùy chọn"
-                      value={batchParams.prefix}
-                      onChange={(e) => setBatchParams({ ...batchParams, prefix: e.target.value.toUpperCase() })}
-                    />
-                  </div>
-                  <div className="field">
-                    <label>Lượt dùng tối đa mỗi mã:</label>
-                    <input
-                      type="number"
-                      min="1"
-                      placeholder="1 (dùng 1 lần)"
-                      value={batchParams.usageLimit ?? ''}
-                      onChange={(e) =>
-                        setBatchParams({
-                          ...batchParams,
-                          usageLimit: e.target.value ? Number(e.target.value) : null,
-                        })
-                      }
-                    />
-                  </div>
-                </div>
-
-                <p style={{ margin: '4px 0', fontSize: '12.5px', color: '#8a93a7' }}>
-                  Lưu ý: Mã được tạo tự động từ bộ ký tự đã loại trừ <code>0, O, 1, I</code> để tránh nhầm lẫn khi người dùng gõ tay.
-                </p>
-
-                <div className="form__actions" style={{ marginTop: '16px' }}>
-                  <button type="button" onClick={() => setIsBatchModalOpen(false)} className="btn btn--ghost">
-                    Hủy
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleGenerateBatch}
-                    className="btn btn--primary"
-                    style={{ background: '#6741d9' }}
-                  >
-                    Bắt đầu sinh mã
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div>
-                <div style={{ background: '#e3f7ec', color: '#168a4f', padding: '12px 16px', borderRadius: '8px', fontWeight: 700, marginBottom: '14px' }}>
-                  Đã sinh thành công {generatedBatchCodes.length} mã voucher mới!
-                </div>
-
-                <div
-                  style={{
-                    maxHeight: '220px',
-                    overflowY: 'auto',
-                    background: '#f8f9fc',
-                    border: '1px solid #e3e8f2',
-                    borderRadius: '8px',
-                    padding: '12px',
-                    fontFamily: 'monospace',
-                    fontSize: '13px',
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))',
-                    gap: '6px',
-                    marginBottom: '16px',
-                  }}
-                >
-                  {generatedBatchCodes.map((c) => (
-                    <div key={c} style={{ background: '#fff', padding: '4px 8px', borderRadius: '4px', border: '1px solid #d9deea', textAlign: 'center' }}>
-                      {c}
-                    </div>
-                  ))}
-                </div>
-
-                <div className="form__actions">
-                  <button
-                    onClick={() => {
-                      navigator.clipboard.writeText(generatedBatchCodes.join('\n'));
-                      alert('Đã sao chép tất cả các mã vào bộ nhớ tạm!');
-                    }}
-                    className="btn btn--ghost"
-                  >
-                    Sao chép tất cả mã
-                  </button>
-                  <button
-                    onClick={() => setIsBatchModalOpen(false)}
-                    className="btn btn--primary"
-                  >
-                    Hoàn tất
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* 8. MODAL GỬI THÔNG BÁO KHUYẾN MÃI */}
+      {/* 6. MODAL GỬI THÔNG BÁO KHUYẾN MÃI */}
       {isNotifyOpen && (
         <PromotionNotifyModal
           defaultPromotionId={selectedPromoId ?? undefined}

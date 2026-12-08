@@ -46,11 +46,17 @@ export interface PreviewItem {
 export interface OrderPreview {
   items: PreviewItem[];
   totalAmount: number;
+  hasProductPromo?: boolean;
+  promoNote?: string | null;
   invoiceDiscountPercent: number;
   invoiceDiscountSource: 'VOUCHER' | 'TIER' | null;
   discountAmount: number;
   amountPayable: number;
-  voucher: { code: string; status: 'OK' | 'NOT_FOUND' | 'EXHAUSTED' | 'ALREADY_USED' | 'NOT_APPLIED' | 'NONE'; message: string } | null;
+  voucher: {
+    code: string;
+    status: 'OK' | 'NOT_FOUND' | 'EXHAUSTED' | 'ALREADY_USED' | 'BLOCKED_BY_PRODUCT_PROMO' | 'NOT_APPLIED' | 'NONE';
+    message: string;
+  } | null;
   issues: { variantId: number; productName: string; availability: string; message: string }[];
   canPlaceOrder: boolean;
 }

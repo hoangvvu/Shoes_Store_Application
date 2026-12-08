@@ -13,6 +13,7 @@ import {
 import type { AuthUser } from '../types/express';
 import { notificationService } from './notification.service';
 import type { DiscountType, VoucherDiscountType } from '../types/orderPromotion.types';
+import { invalidateAfter } from './cache.service';
 import { calculateVoucherDiscountAmount, formatVoucherAppliedMessage } from './pricing.service';
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -380,3 +381,12 @@ export const promotionService = {
     };
   },
 };
+
+// Xóa cache sản phẩm ngay khi Admin thêm/sửa/bật-tắt/xóa chương trình hoặc gán sản phẩm khuyến mãi
+invalidateAfter(promotionService, {
+  createPromotion: ['products'],
+  updatePromotion: ['products'],
+  toggleStatus: ['products'],
+  deletePromotion: ['products'],
+  syncProducts: ['products'],
+});
