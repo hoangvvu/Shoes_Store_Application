@@ -229,19 +229,21 @@ export function ReceiptDetailPanel({ receiptId, rev, canDelete, onDelete }: Prop
               justifyContent: 'space-between',
               alignItems: 'baseline',
               gap: 12,
-              borderTop: '1px solid #cbd5e1',
-              paddingTop: 8,
-              marginTop: 2,
-              fontSize: '1.08em',
+              borderTop: '2px solid #0f172a',
+              paddingTop: 14,
+              marginTop: 8,
             }}
           >
-            <strong>Tổng tiền phiếu nhập</strong>
+            <strong style={{ fontSize: '1.1em' }}>Tổng tiền phiếu nhập</strong>
             <strong
-              style={
-                r.isDeleted
+              style={{
+                fontSize: '1.7em',
+                lineHeight: 1.1,
+                whiteSpace: 'nowrap',
+                ...(r.isDeleted
                   ? { textDecoration: 'line-through', color: '#94a3b8' }
-                  : { color: '#059669' }
-              }
+                  : { color: '#2563eb' }),
+              }}
             >
               {formatVnd(r.totalAmount)}
             </strong>

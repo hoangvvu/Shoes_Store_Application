@@ -479,6 +479,50 @@ export default function AdminPromotionsPage() {
     }
   };
 
+  const handleAddProduct = async () => {
+    if (!detailData) return;
+    if (selectedProductId === '') {
+      alert('Vui lòng chọn sản phẩm');
+      return;
+    }
+    if (productDiscountType === 'PERCENT' && (productDiscountPct <= 0 || productDiscountPct > 100)) {
+      alert('Phần trăm giảm phải từ 1 đến 100');
+      return;
+    }
+    if (productDiscountType === 'FIXED' && productFixedAmount <= 0) {
+      alert('Số tiền giảm phải lớn hơn 0');
+      return;
+    }
+
+    const existing: SyncPromotionProductInput[] = (detailData.products || [])
+      .filter((p) => p.productId !== selectedProductId)
+      .map((p) => ({
+        productId: p.productId,
+        discountType: p.discountType,
+        discountPercent: p.discountPercent,
+        discountAmount: p.discountAmount,
+        maxDiscountAmount: p.maxDiscountAmount,
+      }));
+
+    const next: SyncPromotionProductInput = {
+      productId: Number(selectedProductId),
+      discountType: productDiscountType,
+      discountPercent: productDiscountType === 'PERCENT' ? Number(productDiscountPct) : 0,
+      discountAmount: productDiscountType === 'FIXED' ? Number(productFixedAmount) : null,
+      maxDiscountAmount:
+        productDiscountType === 'PERCENT' && productMaxDiscount !== '' ? Number(productMaxDiscount) : null,
+    };
+
+    try {
+      await promotionService.syncProducts(detailData.promotion.promotionId, [...existing, next]);
+      setSelectedProductId('');
+      setProductSearchQuery('');
+      await reloadDetail(detailData.promotion.promotionId);
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Thêm sản phẩm thất bại');
+    }
+  };
+
   const handleRemoveProduct = async (productId: number) => {
     if (!detailData) return;
     const updated: SyncPromotionProductInput[] = (detailData.products || [])
@@ -1771,28 +1815,27 @@ export default function AdminPromotionsPage() {
                           </div>
                         )}
 
-                    <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                    <button
-                      onClick={() => {
-                        setGeneratedBatchCodes([]);
-                        setIsBatchModalOpen(true);
-                      }}
-                      style={{
-                        padding: '9px 16px',
-                        borderRadius: '8px',
-                        background: '#6741d9',
-                        color: '#fff',
-                        border: 0,
-                        fontWeight: 700,
-                        fontSize: '13.5px',
-                        cursor: 'pointer',
-                        boxShadow: '0 4px 12px rgba(103,65,217,0.25)',
-                      }}
-                    >
-                      Sinh hàng loạt voucher tự động
-                    </button>
-                    </div>
-                  </div>
+                        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            onClick={handleAddProduct}
+                            disabled={selectedProductId === ''}
+                            style={{
+                              padding: '9px 16px',
+                              borderRadius: '8px',
+                              background: selectedProductId === '' ? '#b8b0e6' : '#6741d9',
+                              color: '#fff',
+                              border: 0,
+                              fontWeight: 700,
+                              fontSize: '13.5px',
+                              cursor: selectedProductId === '' ? 'not-allowed' : 'pointer',
+                              boxShadow: '0 4px 12px rgba(103,65,217,0.25)',
+                            }}
+                          >
+                            + Thêm sản phẩm giảm giá
+                          </button>
+                        </div>
+                      </div>
 
                       <div style={{ overflowX: 'auto', border: '1px solid #e3e8f2', borderRadius: '10px' }}>
                         <table className="table" style={{ margin: 0, fontSize: '13px' }}>
@@ -2109,6 +2152,28 @@ export default function AdminPromotionsPage() {
                             style={{ padding: '8px 14px', borderRadius: '8px', background: '#6741d9', fontSize: '13px', fontWeight: 700, whiteSpace: 'nowrap' }}
                           >
                             + Tạo voucher tự động
+                          </button>
+                        </div>
+
+                        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setGeneratedBatchCodes([]);
+                              setIsBatchModalOpen(true);
+                            }}
+                            style={{
+                              padding: '9px 16px',
+                              borderRadius: '8px',
+                              background: '#fff',
+                              color: '#6741d9',
+                              border: '1px solid #6741d9',
+                              fontWeight: 700,
+                              fontSize: '13px',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            Sinh hàng loạt voucher tự động
                           </button>
                         </div>
                       </div>

@@ -3,7 +3,7 @@ import { receiptService, supplierService } from '../../services/inventory.servic
 import type { ReceiptListItem, Supplier } from '../../types/inventory';
 import { useSearchFilters } from '../../hooks/useSearchFilters';
 import { getErrorMessage } from '../../utils/error';
-import { formatDateTime, formatNumber, formatVnd, lastDays } from '../../utils/format';
+import { formatDateTime, formatNumber, formatVnd } from '../../utils/format';
 import { useAsync } from '../../utils/useAsync';
 import { FilterPanel } from '../common/FilterPanel';
 import { DetailColumn, PagerNumbers } from '../common/MasterDetail';
@@ -12,7 +12,6 @@ import { ReceiptDetailPanel } from './ReceiptDetailPanel';
 
 /** Số dòng mỗi trang (đủ lấp đầy bảng). */
 const SIZE = 15;
-const DEFAULT_RANGE = lastDays(60);
 
 interface Props {
   canDelete?: boolean;
@@ -27,8 +26,8 @@ interface ReceiptFilters {
 }
 
 const EMPTY_RECEIPT_FILTERS: ReceiptFilters = {
-  from: DEFAULT_RANGE.from,
-  to: DEFAULT_RANGE.to,
+  from: '',
+  to: '',
   supplierId: '',
   status: 'ALL',
   keyword: '',
@@ -182,7 +181,7 @@ export function ReceiptManager({ canDelete = true }: Props) {
               </thead>
               <tbody>
                 {loading && <tr><td colSpan={7} className="muted center">Đang tải…</td></tr>}
-                {!loading && items.length === 0 && <tr><td colSpan={7} className="muted center">Không có phiếu nhập kho nào trong kỳ</td></tr>}
+                {!loading && items.length === 0 && <tr><td colSpan={7} className="muted center">Không có phiếu nhập kho nào</td></tr>}
                 {!loading &&
                   items.map((r) => (
                     <tr
